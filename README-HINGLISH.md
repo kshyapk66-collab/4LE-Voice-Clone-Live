@@ -1,4 +1,9 @@
-# 4LE Voice Clone Live v1.3.0 — README (Hinglish)
+# 4LE Voice Clone Live v2.0.0 Next Level — README (Hinglish)
+
+**v2.0.0 Next Level:** Sab kaam ke best open-source engine ek hi
+software me module bankar jude hain — Dashboard, ONE CLICK STREAM
+SETUP, Modules card, OBS canvas check. Neeche "Next Level v2.0.0"
+wala section dekho.
 
 **v1.1.0 naya feature — Recorded Audio Clone (bolna nahi padega):** Test me bolna nahi padega. Pehle se recording ki hui audio file upload karo, app use tumhari reference voice me badal kar de degi. Neeche "Recorded Audio Clone" wala section dekho.
 
@@ -345,3 +350,115 @@ venv\                Install ke baad Python environment yahan banega
 - **VB-CABLE** — VB-Audio ka hai, official site se alag install hota hai,
   pack me bundle nahi kiya gaya.
 - Launcher, installer aur ye pack 4LE ka apna kaam hai.
+
+---
+
+## Next Level v2.0.0 — sab repo ek software me
+
+v2.0.0 me har kaam ka best open-source engine ek hi app me module
+bankar joda gaya hai. Upar **Dashboard** me ek nazar me dikhta hai:
+Voice ready? Mirroring mila? Output sahi? OBS ready? Delay preset?
+
+### ONE CLICK STREAM SETUP
+
+App ke upar wala bada button dabao:
+
+1. **Best Settings** apne aap lagegi (Fast preset + sahi device type).
+2. Chuna hua **mirroring app khulega** (WiFi ya USB, pehle chun lo).
+3. **OBS khulega** agar installed hai.
+4. Neeche step-by-step checklist aayegi — iPhone join, OBS capture,
+   game sound cable route, sab order me.
+
+Consent tick aur **START LIVE** tumhe khud dabana hai — live tumhari
+marzi se hi start hoga, app apne aap live nahi karegi.
+
+### Modules (card 8)
+
+| Module | Engine | Kahan se aayega |
+|---|---|---|
+| Voice clone + live | Seed-VC (GPL-3.0) | `1-INSTALL.bat` se `seed-vc/` me |
+| Mirroring USB+WiFi | iPhoneMirror RayrenSX (GPL-3.0) | Official release se install, app khud dhundh legi |
+| Mirroring WiFi | uxplay-windows / UxPlay (GPL-3.0) | Official release se install |
+| Virtual mic | VB-CABLE (VB-Audio freeware) | Official site se install + PC restart |
+| OBS live | OBS Studio + obs-websocket (GPL-2.0) | Official site se install |
+| Clean voice | RNNoise (BSD, OBS ke andar) / DeepFilterNet (MIT/Apache-2.0, optional) | OBS filter / optional installer |
+
+Jo cheez driver/runtime ki wajah se app ke andar embed nahi ho sakti,
+wo official download se aati hai — app use auto-detect kar leti hai.
+Mirror/OBS exe ko `modules\mirroring\` ya `modules\obs\` folder me
+rakh do to bhi mil jayega. Poora credit **CREDITS.md** me hai.
+
+**USB mirroring ke liye iPhoneMirror sabse best mila:** asli USB
+picture + sound, OBS ke liye saaf window, driver manager saath aata
+hai. WiFi par halka delay hamesha rahega (AirPlay ki limit hai),
+sabse kam delay USB par milega.
+
+### OBS Connect (card 9)
+
+1. OBS kholo → **Tools → WebSocket Server Settings** → server ON karo,
+   password set karo.
+2. App ke card 9 me wahi password dalo (sirf is PC ki settings me
+   rahega, kahin bheja nahi jayega).
+3. **"OBS connect + canvas check"** dabao — app bata degi canvas
+   **1080x1920 vertical** sahi hai ya badalna padega.
+
+### Optional components
+
+**`3-OPTIONAL-COMPONENTS.bat`** chalao — menu se ek-ek karke official
+jagah se la sakte ho: iPhoneMirror, uxplay-windows, VB-CABLE, OBS,
+pymobiledevice3 (USB check pakka karne ke liye), DeepFilterNet
+(recorded audio safai ke liye). Jo nahi chahiye, wo mat lo — app
+bina unke bhi chalegi, dashboard me laal/peela dikhega bas.
+
+### AI Voice Change flow (sabse upar wala card)
+
+1. **Audio do** — bade **VOICE BADLO** button se MP3/WAV upload karo,
+   consent tick karo (sirf apni ya permission wali voice; kisi famous
+   person ki voice clone ka feature is app me nahi hai). Clone ready
+   ho jayega.
+2. **Mic se bolo** — START LIVE ke baad real time me wahi cloned
+   voice banegi.
+3. **Samne wala sune** — output route bada dikhega: game ke liye USB
+   sound card (cable route), Discord/OBS ke liye CABLE Input. Speaker/
+   headphone par laal warning aayegi ki samne wala nahi sunega.
+
+### Natural Voice — AI jaisi na lage
+
+- Dashboard par **🌿 Natural Voice** status dikhega. Live preset:
+  **Fast** = delay kam, AI wala ehsaas zyada; **Natural** = live ke
+  liye recommended; **Sabse Natural** = style sabse zyada, delay
+  sabse zyada. Recorded clone hamesha sabse achhi quality
+  (steps 25, CFG 0.9) me banta hai.
+- **Reference quality check** apne aap hoga: duration, volume, shor
+  ka andaza, clipping, pitch andaza. Kharab reference par Hinglish
+  warning aayegi — saaf 15-30 second recording do warna voice AI
+  jaisi lagegi.
+- Ganda mic input robotic output ki sabse badi wajah hai: mic paas,
+  gain sahi, pankha/AC band, OBS me RNNoise noise suppression.
+  Recorded safai ke liye DeepFilterNet optional hai.
+- Apni natural pitch me bolo — reference se bahut uncha/neecha
+  bologe to AI jaisa lagega.
+- Sach: 100% insaan jaisi guarantee koi AI nahi de sakta. Saaf
+  reference + Natural preset + saaf mic se AI wala ehsaas sabse kam
+  hoga.
+
+### Mirroring quality — 8K ka sach
+
+- **Real 8K mirroring possible nahi hai.** iPhone AirPlay mirroring
+  ~1080p tak bhejta hai, iPhone 14 Pro Max ki screen khud 1290x2796
+  hai (8K = 7680x4320). 8K matlab sirf saaf upscale, asli detail
+  nahi badhegi.
+- Best recipe: **USB mirroring sabse saaf source** > WiFi 5GHz par
+  1080p60 > 2.4GHz. Mirror window bada/fullscreen rakho. OBS me
+  Window Capture, canvas **1080x1920** (vertical live ke liye yahi
+  sahi hai — 8K canvas live ko bhari aur delay wala karega),
+  scaling **Lanczos**, encoder **NVENC**, bitrate **6000-8000 Kbps**.
+- YouTube 1440p upscale trick vertical live me pakka fayda nahi
+  deta aur load badhata hai — pehle 1080x1920 test karo, chaaho to
+  1440x2560 khud compare karo.
+- **Recording Quality (live ke liye nahi):** sirf recording ke liye
+  OBS canvas 2160x3840 (4K vertical upscale) ya 4320x7680 (8K
+  vertical upscale) rakh sakte ho. Warning: file badi, GPU load aur
+  delay badhega, asli detail 1080p source se zyada nahi hogi.
+- Dashboard par **🖥 Mirror Quality** status dikhega: source
+  USB/WiFi, expected quality, OBS setting check baki hai ya sahi hai.

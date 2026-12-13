@@ -12,3 +12,9 @@ settings.json
 mirroring/*
 !mirroring/.gitkeep
 venv/
+app/settings.json
+modules/**/*.exe
+modules/**/*.msi
+modules/**/*.zip
+*.wav
+*.mp3

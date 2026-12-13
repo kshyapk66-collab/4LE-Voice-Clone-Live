@@ -12,10 +12,15 @@ Reference voice kabhi kisi external service par upload nahi hoti.
 Sab kuch local PC par chalta hai.
 """
 
+import base64
+import hashlib
 import json
+import math
 import os
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -25,7 +30,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-VERSION = "v1.3.0"
+VERSION = "v2.0.0"
 
 APP_DIR = Path(__file__).resolve().parent
 ROOT_DIR = APP_DIR.parent
@@ -46,7 +51,44 @@ CONVERTED_LOG = LOG_DIR / "converted.log"
 # download na ho.
 TINY_CHECKPOINT_NAME = "DiT_uvit_tat_xlsr_ema.pth"
 TINY_CONFIG_NAME = "config_dit_mel_seed_uvit_xlsr_tiny.yml"
+# Recorded clone = Natural Voice mode: sabse zyada steps + tune CFG.
+# Time zyada lagega par AI/robot wala ehsaas sabse kam hoga.
+RECORDED_STEPS = 25
+RECORDED_CFG = 0.9
 MIRROR_DIR = ROOT_DIR / "mirroring"   # user yahan mirror exe rakh sakta hai
+
+# ---- v2.0.0 Next Level: modules architecture ----
+# Har kaam ka best open-source repo alag module me joda gaya hai.
+# Jo component driver/runtime ki wajah se embed nahi ho sakta, wo
+# official download + auto-detect se aata hai — "sab andar hai" ka
+# jhootha dawa nahi. GPL code subprocess/module boundary par rehta
+# hai, credit CREDITS.md aur About me saaf hai.
+MODULES_DIR = ROOT_DIR / "modules"
+MODULE_DIRS = {
+    "voice": MODULES_DIR / "voice",            # Seed-VC (seed-vc/ folder)
+    "mirroring": MODULES_DIR / "mirroring",    # uxplay-windows / Pane exe
+    "obs": MODULES_DIR / "obs",                # OBS portable yahan rakh sakte ho
+    "clean": MODULES_DIR / "clean",            # DeepFilterNet/RNNoise guide
+    "virtual_audio": MODULES_DIR / "virtual-audio",  # VB-CABLE guide
+}
+# Sirf official page/release URL. Koi cracked cheez nahi.
+OFFICIAL_DOWNLOADS = {
+    "seed_vc": "https://github.com/Plachtaa/seed-vc",
+    "uxplay_windows": "https://github.com/leapbtw/uxplay-windows/releases",
+    "uxplay": "https://github.com/FDH2/UxPlay",
+    "pane": "https://github.com/teyboxv1/pane-iphone-mirror-windows/releases",
+    "iphonemirror": "https://github.com/RayrenSX/iPhoneMirror/releases",
+    "imirror": "https://github.com/phh235/iphone-mirror-windows/releases",
+    "vb_cable": "https://vb-audio.com/Cable/",
+    "obs": "https://obsproject.com/download",
+    "obs_websocket": "https://github.com/obsproject/obs-websocket",
+    "deepfilternet": "https://github.com/Rikorose/DeepFilterNet",
+    "rnnoise": "https://github.com/xiph/rnnoise",
+    "pymobiledevice3": "https://github.com/doronz88/pymobiledevice3",
+}
+OBS_DEFAULT_HOST = "127.0.0.1"
+OBS_DEFAULT_PORT = 4455   # obs-websocket v5 ka default port
+OBS_EXE_NAMES = ["obs64.exe", "obs32.exe", "obs.exe"]
 
 # iPhone mirroring: koi reliable receiver is app ke andar embed nahi
 # hota (UxPlay ko GStreamer/Bonjour runtime chahiye, USB wale ko Apple
@@ -59,15 +101,17 @@ MIRROR_DIR = ROOT_DIR / "mirroring"   # user yahan mirror exe rakh sakta hai
 MIRROR_APPS = {
     "wifi": [
         ("ZenLink", ["ZenLink.exe", "ZenLink Studio.exe"]),
+        ("iPhoneMirror (RayrenSX)", ["iPhoneMirror.exe"]),
         ("uxplay-windows (AirPlay)", ["uxplay-windows.exe", "uxplay.exe"]),
         ("AirServer", ["AirServer.exe"]),
         ("4LE Mirror", ["4LE Mirror.exe", "4LE-Mirror.exe"]),
-        ("iPhoneMirror", ["iPhoneMirror.exe"]),
         ("iMirror", ["iMirror.exe"]),
     ],
     "usb": [
+        # RayrenSX/iPhoneMirror: asli USB picture + sound, OBS clean
+        # window, driver manager — research me USB ke liye best mila.
+        ("iPhoneMirror (RayrenSX)", ["iPhoneMirror.exe"]),
         ("Pane", ["Pane.exe"]),
-        ("iPhoneMirror", ["iPhoneMirror.exe"]),
         ("iMirror", ["iMirror.exe"]),
         ("iDesktop", ["iDesktop.exe"]),
         ("IosScreenCaptureTool", ["IosScreenCaptureTool.exe"]),
@@ -76,7 +120,7 @@ MIRROR_APPS = {
 }
 MIRROR_DOWNLOADS = {
     "wifi": "https://github.com/leapbtw/uxplay-windows/releases",
-    "usb": "https://github.com/teyboxv1/pane-iphone-mirror-windows/releases",
+    "usb": "https://github.com/RayrenSX/iPhoneMirror/releases",
 }
 
 # Presets GTX 1660 Super 6GB ke hisaab se.
@@ -88,7 +132,7 @@ MIRROR_DOWNLOADS = {
 # Algorithm delay approx = block_time*2 + extra_right + device ~100ms.
 PRESETS = {
     "fast": {
-        "label": "Fast",
+        "label": "Fast (kam delay)",
         "diffusion_steps": 4,
         "inference_cfg_rate": 0.7,
         "max_prompt_length": 3.0,
@@ -97,11 +141,12 @@ PRESETS = {
         "extra_time_ce": 2.5,
         "extra_time": 0.5,
         "extra_time_right": 0.02,
-        "delay_text": "Fast (kam delay) — Delay estimate: ~550-750 ms "
-                      "(GTX 1660 Super). Callout fast jayega, style thoda kam pakdega.",
+        "delay_text": "Fast — delay sabse kam (~550-750 ms estimate, "
+                      "GTX 1660 Super), callout fast jayega. Lekin voice "
+                      "me AI/robot wala ehsaas sabse zyada ho sakta hai.",
     },
     "balanced": {
-        "label": "Balanced",
+        "label": "Natural",
         "diffusion_steps": 7,
         "inference_cfg_rate": 0.8,
         "max_prompt_length": 5.0,
@@ -110,11 +155,13 @@ PRESETS = {
         "extra_time_ce": 2.5,
         "extra_time": 0.5,
         "extra_time_right": 0.04,
-        "delay_text": "Delay estimate: ~750-950 ms (GTX 1660 Super). "
-                      "Style aur delay dono balanced.",
+        "delay_text": "Natural (live ke liye recommended) — delay "
+                      "~750-950 ms estimate. Voice insaan jaisi zyada "
+                      "lagegi, AI wala ehsaas kam. Game callout ke liye "
+                      "yehi best balance hai.",
     },
     "same": {
-        "label": "Same Style",
+        "label": "Sabse Natural",
         "diffusion_steps": 10,
         "inference_cfg_rate": 0.9,
         "max_prompt_length": 10.0,
@@ -123,10 +170,11 @@ PRESETS = {
         "extra_time_ce": 3.0,
         "extra_time": 0.5,
         "extra_time_right": 0.06,
-        "delay_text": "Same Style (best quality) — Delay estimate: "
-                      "~1000-1300 ms (GTX 1660 Super). "
-                      "Same tune/style sabse zyada, par callout late jayega. "
-                      "OBS + mirroring saath ho to delay aur badh sakta hai.",
+        "delay_text": "Sabse Natural (best quality) — delay "
+                      "~1000-1300 ms estimate. Same tune/style sabse "
+                      "zyada, AI wala ehsaas sabse kam, par callout late "
+                      "jayega. OBS + mirroring saath ho to delay aur "
+                      "badh sakta hai.",
     },
 }
 
@@ -179,6 +227,9 @@ class Launcher(tk.Tk):
         self.recorded_duration = None    # second me, agar mil jaye
         self.clone_output_path = None    # clone hone ke baad ki file
         self.mirror_proc = None          # khula hua mirroring app
+        self.obs_proc = None             # khula hua OBS (agar yahan se khola)
+        self.obs_status_text = "OBS check nahi hua"
+        self.obs_ok = None               # None=check nahi, True/False
         self.devices_by_hostapi = {}   # hostapi -> {"input": [(name, idx)], "output": [...]}
         self.sd = None
         self._load_settings()
@@ -199,12 +250,28 @@ class Launcher(tk.Tk):
                 self.saved_hostapi = data.get("hostapi", "")
                 self.saved_input = data.get("input_device", "")
                 self.saved_output = data.get("output_device", "")
+                self.saved_mirror_kind = data.get("mirror_kind", "wifi")
+                if self.saved_mirror_kind not in ("wifi", "usb"):
+                    self.saved_mirror_kind = "wifi"
+                self.saved_obs_host = data.get("obs_host", OBS_DEFAULT_HOST)
+                try:
+                    self.saved_obs_port = int(
+                        data.get("obs_port", OBS_DEFAULT_PORT))
+                except Exception:
+                    self.saved_obs_port = OBS_DEFAULT_PORT
+                # OBS websocket password sirf is PC ki settings.json me
+                # rehta hai. Chat/repo me kabhi nahi jata.
+                self.saved_obs_password = data.get("obs_password", "")
                 return
         except Exception:
             log_line("settings load fail:\n" + traceback.format_exc())
         self.saved_hostapi = ""
         self.saved_input = ""
         self.saved_output = ""
+        self.saved_mirror_kind = "wifi"
+        self.saved_obs_host = OBS_DEFAULT_HOST
+        self.saved_obs_port = OBS_DEFAULT_PORT
+        self.saved_obs_password = ""
 
     def _save_settings(self):
         try:
@@ -214,6 +281,18 @@ class Launcher(tk.Tk):
                 "hostapi": self.hostapi_var.get(),
                 "input_device": self.input_var.get(),
                 "output_device": self.output_var.get(),
+                "mirror_kind": getattr(self, "mirror_kind_var", None)
+                               .get() if getattr(self, "mirror_kind_var",
+                                                  None) else "wifi",
+                "obs_host": self.obs_host_var.get().strip()
+                            if getattr(self, "obs_host_var", None)
+                            else OBS_DEFAULT_HOST,
+                "obs_port": self._obs_port_value(),
+                # OBS password sirf local settings.json me. Repo/chat
+                # me kabhi mat bhejo.
+                "obs_password": self.obs_password_var.get()
+                                if getattr(self, "obs_password_var", None)
+                                else "",
                 # Consent jaan-boojh kar save nahi hota.
                 # Har baar app khulne par tick karna padega.
             }
@@ -286,13 +365,14 @@ class Launcher(tk.Tk):
     def _build_ui(self):
         header = tk.Frame(self, bg=BG)
         header.pack(fill="x", padx=14, pady=(14, 4))
-        tk.Label(header, text=f"4LE  VOICE  CLONE  LIVE  {VERSION}",
+        tk.Label(header, text=f"4LE  VOICE  CLONE  LIVE  {VERSION}  NEXT LEVEL",
                  bg=BG, fg=ACCENT,
                  font=("Segoe UI", 18, "bold")).pack(anchor="w")
         sub = tk.Label(
             header,
-            text="Tum bolo PC mic se, game me tumhari voice same tune / same style me jayegi. "
-                 "Ya neeche recorded audio upload karke bina bole clone kar lo.",
+            text="AI ko audio do -> usi voice ka clone ready -> mic se bolo -> "
+                 "game me samne wala wahi cloned voice sunega. Neeche 3 step "
+                 "me sab saaf dikhega.",
             bg=BG, fg=MUTED, font=("Segoe UI", 10),
             wraplength=640, justify="left")
         sub.pack(anchor="w", pady=(2, 8))
@@ -342,6 +422,128 @@ class Launcher(tk.Tk):
         self.bind_all("<Button-4>", _on_mousewheel)
         self.bind_all("<Button-5>", _on_mousewheel)
 
+
+        # --- CORE card: AI voice change flow (sabse upar) ---
+        core = self._card(body, "★  AI VOICE CHANGE  —  ASLI KAAM")
+        self.core_step1_label = tk.Label(
+            core, text="", bg=CARD, fg=TEXT,
+            font=("Segoe UI", 12, "bold"), wraplength=640, justify="left")
+        self.core_step1_label.pack(anchor="w", pady=(0, 4))
+        self._wrap_widgets.append(self.core_step1_label)
+        self.voice_badlo_btn = self._button(
+            core, "🎙  VOICE BADLO — nayi audio upload karo (MP3/WAV)",
+            self.change_voice, accent=True)
+        self.voice_badlo_btn.config(font=("Segoe UI", 13, "bold"), pady=12)
+        self.voice_badlo_btn.pack(fill="x", pady=(2, 8))
+        self.consent_var = tk.BooleanVar(value=False)
+        consent = tk.Checkbutton(
+            core,
+            text="Ye meri apni voice hai ya jiski hai uski permission hai",
+            variable=self.consent_var, command=self._refresh_state,
+            bg=CARD, fg=TEXT, selectcolor=BTN, activebackground=CARD,
+            activeforeground=TEXT, font=("Segoe UI", 11, "bold"),
+            wraplength=640, justify="left")
+        consent.pack(anchor="w", pady=(0, 2))
+        self._wrap_widgets.append(consent)
+        self._label(
+            core,
+            "Sirf apni ya permission wali voice clone karo. Kisi famous "
+            "person / YouTuber ki voice clone karne ka feature is app me "
+            "nahi hai.",
+            muted=True, size=9).pack(anchor="w", pady=(0, 8))
+        self.ref_quality_label = tk.Label(
+            core, text="", bg=CARD, fg=MUTED,
+            font=("Segoe UI", 10, "bold"), wraplength=640, justify="left")
+        self.ref_quality_label.pack(anchor="w", pady=(0, 8))
+        self._wrap_widgets.append(self.ref_quality_label)
+        self.core_step2_label = tk.Label(
+            core,
+            text="2) Mic se bolo -> real time me wahi cloned voice banegi "
+                 "(card 4 me START LIVE dabao).",
+            bg=CARD, fg=TEXT, font=("Segoe UI", 12, "bold"),
+            wraplength=640, justify="left")
+        self.core_step2_label.pack(anchor="w", pady=(0, 4))
+        self._wrap_widgets.append(self.core_step2_label)
+        self.core_step3_label = tk.Label(
+            core, text="", bg=CARD, fg=TEXT,
+            font=("Segoe UI", 12, "bold"), wraplength=640, justify="left")
+        self.core_step3_label.pack(anchor="w")
+        self._wrap_widgets.append(self.core_step3_label)
+        self._label(
+            core,
+            "🌿 Natural voice ka sach: 100% insaan jaisi guarantee koi AI "
+            "nahi de sakta. Lekin saaf reference + Natural preset + saaf "
+            "mic se AI/robot wala ehsaas sabse kam hoga — yehi is app ki "
+            "sabse badi priority hai.",
+            muted=True, size=9).pack(anchor="w", pady=(8, 0))
+
+        # --- Dashboard card (v2.0.0 Next Level) ---
+        dash = self._card(body, "★  DASHBOARD  —  sab ready hai ya nahi")
+        self.dash_labels = {}
+        dash_rows = [
+            ("voice", "🎙  Voice"),
+            ("mirroring", "📱  Mirroring"),
+            ("output", "🔊  Output"),
+            ("obs", "🎥  OBS"),
+            ("delay", "⚡  Delay preset"),
+            ("natural", "🌿  Natural Voice"),
+            ("mirrorq", "🖥  Mirror Quality"),
+        ]
+        for key, title in dash_rows:
+            r = tk.Frame(dash, bg=CARD)
+            r.pack(fill="x", pady=(1, 1))
+            tk.Label(r, text=title, bg=CARD, fg=TEXT, width=17,
+                     anchor="w", font=("Segoe UI", 10, "bold")).pack(side="left")
+            lbl = tk.Label(r, text="…", bg=CARD, fg=MUTED, anchor="w",
+                           font=("Segoe UI", 10), wraplength=340,
+                           justify="left")
+            lbl.pack(side="left", fill="x", expand=True)
+            self.dash_labels[key] = lbl
+            # Dashboard label wrap width refresh_dashboard me window
+            # ke hisaab se set hoti hai (title ke baad jagah kam hai),
+            # isliye aam wrap list me nahi dala.
+        self.dash_refresh_btn = self._button(
+            dash, "Dashboard refresh karo", self.refresh_dashboard)
+        self.dash_refresh_btn.pack(fill="x", pady=(10, 0))
+
+        # --- One Click Stream Setup card ---
+        one = self._card(body, "★  ONE CLICK STREAM SETUP")
+        self._label(
+            one,
+            "Ek button: Best Settings lagegi, mirroring app khulega, "
+            "OBS khulega (installed ho to), aur neeche step-by-step "
+            "checklist aayegi. Consent tick aur START LIVE tumhe khud "
+            "dabana hai — live tumhari marzi se hi start hoga.",
+            muted=True, size=9).pack(anchor="w", pady=(0, 8))
+        self.mirror_kind_var = tk.StringVar(value=self.saved_mirror_kind)
+        krow = tk.Frame(one, bg=CARD)
+        krow.pack(fill="x", pady=(0, 8))
+        for col in range(2):
+            krow.columnconfigure(col, weight=1, uniform="kind")
+        self.kind_wifi_btn = self._button(
+            krow, "📶  Mirroring: WiFi",
+            lambda: self._set_mirror_kind("wifi"))
+        self.kind_wifi_btn.config(width=1)
+        self.kind_wifi_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.kind_usb_btn = self._button(
+            krow, "🔌  Mirroring: USB",
+            lambda: self._set_mirror_kind("usb"))
+        self.kind_usb_btn.config(width=1)
+        self.kind_usb_btn.grid(row=0, column=1, sticky="ew")
+        self.oneclick_btn = self._button(
+            one, "🚀  ONE CLICK STREAM SETUP", self.one_click_setup,
+            accent=True)
+        self.oneclick_btn.config(font=("Segoe UI", 13, "bold"), pady=12)
+        self.oneclick_btn.pack(fill="x")
+        self.oneclick_status_label = tk.Label(
+            one,
+            text="Pehle upar consent tick karo aur mic/output chuno, "
+                 "phir ye button dabao.",
+            bg=CARD, fg=TEXT, font=("Segoe UI", 10), wraplength=640,
+            justify="left")
+        self.oneclick_status_label.pack(anchor="w", pady=(10, 0))
+        self._wrap_widgets.append(self.oneclick_status_label)
+
         # --- Voice card ---
         v = self._card(body, "1.  VOICE  (reference)")
         self.voice_label = self._label(v, "", size=10)
@@ -352,16 +554,9 @@ class Launcher(tk.Tk):
         row = tk.Frame(v, bg=CARD)
         row.pack(anchor="w")
         self._button(row, "Voice badlo (nayi audio upload)", self.change_voice).pack(side="left")
-        self.consent_var = tk.BooleanVar(value=False)
-        consent = tk.Checkbutton(
-            v, text="Ye meri apni voice hai ya jiski hai uski permission hai",
-            variable=self.consent_var, command=self._refresh_state,
-            bg=CARD, fg=TEXT, selectcolor=BTN, activebackground=CARD,
-            activeforeground=TEXT, font=("Segoe UI", 10, "bold"),
-            wraplength=640, justify="left",
-        )
-        consent.pack(anchor="w", pady=(10, 0))
-        self._wrap_widgets.append(consent)
+        self._label(v, "Consent wala tick sabse upar wale AI VOICE CHANGE "
+                       "card me hai — bina tick START LIVE nahi chalega.",
+                    muted=True, size=9).pack(anchor="w", pady=(10, 0))
 
         # --- Audio card ---
         a = self._card(body, "2.  AUDIO  (mic aur output)")
@@ -397,7 +592,7 @@ class Launcher(tk.Tk):
         self.device_hint.pack(anchor="w", pady=(8, 0))
 
         # --- Quality card ---
-        q = self._card(body, "3.  QUALITY  (preset)")
+        q = self._card(body, "3.  NATURAL VOICE QUALITY  (preset)")
         prow = tk.Frame(q, bg=CARD)
         prow.pack(fill="x")
         # Grid uniform columns: teeno preset hamesha barabar width me
@@ -414,6 +609,19 @@ class Launcher(tk.Tk):
             self.preset_buttons[key] = b
         self.delay_label = self._label(q, "", muted=True, size=9)
         self.delay_label.pack(anchor="w", pady=(8, 0))
+        self._label(
+            q,
+            "🌿 AI jaisi voice na lage, iske liye:\n"
+            "• Ganda mic input = robotic output ki sabse badi wajah. "
+            "Mic munh ke paas rakho, gain itna ki awaaz phate nahi, "
+            "pankha/AC band karo.\n"
+            "• OBS me mic par Filters → Noise Suppression → RNNoise "
+            "lagao (OBS me pehle se hai, BSD licence, koi install nahi).\n"
+            "• Recorded audio ki gehri safai ke liye DeepFilterNet "
+            "optional hai (card 8, MIT/Apache-2.0, official download).\n"
+            "• Apni natural pitch me bolo — reference voice se bahut "
+            "uncha ya bahut neecha bologe to voice AI jaisi lagegi.",
+            muted=True, size=9).pack(anchor="w", pady=(8, 0))
 
         # --- Live card ---
         live = self._card(body, "4.  LIVE")
@@ -444,7 +652,9 @@ class Launcher(tk.Tk):
             rec,
             "Pehle se recording ki hui audio file chuno — wo upar loaded "
             "reference voice (tumhari voice) me badal jayegi. Mic par bolne "
-            "ki zaroorat nahi hai.",
+            "ki zaroorat nahi hai. 🌿 Ye Natural Voice mode hai: sabse "
+            "achhi quality settings (steps 25, CFG 0.9) — time thoda "
+            "zyada lagega, par voice sabse zyada insaan jaisi lagegi.",
             muted=True, size=9).pack(anchor="w", pady=(0, 8))
         self.choose_recorded_btn = self._button(
             rec, "Recorded audio chuno (MP3/WAV)", self.choose_recorded_audio)
@@ -532,6 +742,20 @@ class Launcher(tk.Tk):
             wraplength=640, justify="left")
         sach.pack(anchor="w", pady=(8, 0))
         self._wrap_widgets.append(sach)
+        sach8k = tk.Label(
+            mir,
+            text="🖥 8K QUALITY KA SACH: iPhone AirPlay mirroring asal me "
+                 "~1080p tak hi bhejta hai. iPhone 14 Pro Max ki screen "
+                 "khud 1290x2796 hai — 8K (7680x4320) nahi hai. Isliye "
+                 "'real 8K mirroring' possible hi nahi hai; 8K ka matlab "
+                 "sirf saaf upscale hoga, asli detail nahi badhegi. "
+                 "Jhootha real-8K dawa ye app nahi karegi.\n"
+                 "Best quality recipe card 7 ke A hisse me hai — USB "
+                 "mirroring sabse saaf source hai.",
+            bg=CARD, fg="#f0883e", font=("Segoe UI", 10, "bold"),
+            wraplength=640, justify="left")
+        sach8k.pack(anchor="w", pady=(8, 0))
+        self._wrap_widgets.append(sach8k)
 
         # --- Quality + no-delay setup card ---
         # Sach: zero delay possible nahi hai. USB mirroring sabse kam
@@ -544,21 +768,38 @@ class Launcher(tk.Tk):
             "itna kam ho jayega ki game me pata nahi chalega.",
             size=10, bold=True).pack(anchor="w", pady=(0, 8))
 
-        self._label(qual, "A) Mirroring quality clean rakho",
+        self._label(qual, "A) Mirroring best quality (8K ka sach + recipe)",
                     size=10, bold=True).pack(anchor="w")
         self._label(
             qual,
-            "Ranking: USB cable (sabse clean, sabse kam delay) > "
-            "WiFi 5GHz > WiFi 2.4GHz (sabse zyada delay/cut).\n"
+            "Sach pehle: AirPlay mirroring ~1080p tak bhejta hai, "
+            "iPhone 14 Pro Max ki screen 1290x2796 hai — real 8K "
+            "mirroring possible nahi, 8K matlab sirf upscale.\n"
+            "Best quality recipe:\n"
+            "• Ranking: USB cable (sabse saaf source, sabse kam delay) "
+            "> WiFi 5GHz > WiFi 2.4GHz (sabse zyada delay/cut).\n"
             "• WiFi par ho to iPhone aur PC dono 5GHz wale same WiFi "
-            "par rakho, router paas rakho, beech me deewar kam rakho.\n"
-            "• Mirror app me quality 1080p60 chuno (iPhone AirPlay ki "
-            "max quality yahi hai, isse upar sirf upscale hota hai).\n"
-            "• OBS me mirror window ko Window Capture se lo, canvas "
-            "1080x1920 (vertical live), scaling filter Lanczos, "
-            "encoder NVENC (GTX 1660 Super ka hardware encoder), "
-            "bitrate 6000-8000 Kbps rakho taaki picture saaf rahe "
-            "aur GPU par load bhi kam pade.",
+            "par rakho, router paas rakho, beech me deewar kam rakho. "
+            "Mirror app me quality 1080p60 chuno.\n"
+            "• Mirror window ko bada/fullscreen rakho taaki OBS ko "
+            "poori quality mile, chhoti window matlab ghata hua "
+            "picture.\n"
+            "• OBS: Window Capture, canvas 1080x1920 (vertical live "
+            "ke liye yahi sahi hai — 8K canvas live ko bhari aur "
+            "delay wala karega, quality nahi badhayega), scaling "
+            "Lanczos, encoder NVENC, bitrate 6000-8000 Kbps.\n"
+            "• YouTube 1440p upscale trick: kuch log output bada "
+            "karke YouTube se behtar codec lete hain. Vertical live "
+            "me iska fayda pakka nahi hai aur GPU/bitrate load "
+            "badhega — pehle 1080x1920 par test karo, phir chaaho to "
+            "1440x2560 try karke khud compare karo.\n"
+            "🎬 Recording Quality (live ke liye NAHI): sirf recording "
+            "chahiye to OBS canvas 2160x3840 (4K vertical upscale) "
+            "ya 4320x7680 (8K vertical upscale), Lanczos, NVENC, "
+            "bitrate bahut zyada rakho. Warning: file bahut badi "
+            "hogi, GPU load aur delay badhega, aur asli detail "
+            "1080p source se zyada nahi hogi — sirf bada upscale "
+            "milega.",
             muted=True, size=9).pack(anchor="w", pady=(2, 8))
 
         self._label(qual, "B) Game sound bina delay ke (sabse zaroori)",
@@ -585,9 +826,10 @@ class Launcher(tk.Tk):
                     size=10, bold=True).pack(anchor="w")
         self._label(
             qual,
-            "• Game callout ke liye Fast preset rakho "
-            "(delay estimate ~550-750ms). Balanced ~750-950ms, "
-            "Same Style ~1000-1300ms — style zyada, callout late.\n"
+            "• Natural voice ke liye Natural preset rakho "
+            "(~750-950ms estimate). Fast ~550-750ms — delay kam par "
+            "AI wala ehsaas zyada. Sabse Natural ~1000-1300ms — "
+            "style sabse zyada, callout late.\n"
             "• Device type MME ya Windows WASAPI rakho, WDM-KS par "
             "device/sample-rate ki dikkat aa sakti hai.\n"
             "• Mic aur output dono ka sample rate 48000 Hz match rakho.\n"
@@ -612,11 +854,830 @@ class Launcher(tk.Tk):
             qual,
             text="Delay Check dabao — mic/output ka sample rate aur "
                  "settings check karke report dunga. "
-                 "Best Settings se Fast preset + sahi device type lag jayega.",
+                 "Best Settings se Natural preset + sahi device type lag jayega.",
             bg=CARD, fg=TEXT, font=("Segoe UI", 10), wraplength=640,
             justify="left")
         self.quality_status_label.pack(anchor="w", pady=(10, 0))
         self._wrap_widgets.append(self.quality_status_label)
+
+        # --- Modules card (v2.0.0: sab repo ek software me) ---
+        mod = self._card(body, "8.  MODULES  —  sab engine ek jagah")
+        self._label(
+            mod,
+            "Har kaam ka best open-source engine alag module me joda hai. "
+            "Jo driver/runtime ki wajah se app ke andar embed nahi ho sakta, "
+            "wo official download se aayega aur app use khud dhundh legi — "
+            "jhootha 'sab andar hai' dawa nahi hai. Credit CREDITS.md me hai.",
+            muted=True, size=9).pack(anchor="w", pady=(0, 8))
+        self.module_labels = {}
+        module_rows = [
+            ("voice", "🎙 Voice — Seed-VC (clone + live)"),
+            ("mirroring", "📱 Mirroring — iPhoneMirror / uxplay-windows"),
+            ("virtual_audio", "🔌 Virtual Audio — VB-CABLE"),
+            ("obs", "🎥 OBS — obs-websocket check"),
+            ("clean", "🧹 Clean Voice — RNNoise / DeepFilterNet"),
+        ]
+        for key, title in module_rows:
+            r = tk.Frame(mod, bg=CARD)
+            r.pack(fill="x", pady=(1, 1))
+            tk.Label(r, text=title, bg=CARD, fg=TEXT, anchor="w",
+                     font=("Segoe UI", 10, "bold")).pack(side="left")
+            lbl = tk.Label(r, text="…", bg=CARD, fg=MUTED, anchor="e",
+                           font=("Segoe UI", 10))
+            lbl.pack(side="right")
+            self.module_labels[key] = lbl
+        mrow2 = tk.Frame(mod, bg=CARD)
+        mrow2.pack(fill="x", pady=(10, 0))
+        for col in range(3):
+            mrow2.columnconfigure(col, weight=1, uniform="modules")
+        for col, (text, key) in enumerate([
+                ("Mirroring download", "iphonemirror"),
+                ("VB-CABLE download", "vb_cable"),
+                ("OBS download", "obs")]):
+            b = self._button(mrow2, text,
+                             lambda k=key: self.open_official_download(k))
+            b.config(width=1)
+            b.grid(row=0, column=col, sticky="ew",
+                   padx=(0, 6) if col < 2 else (0, 0))
+        mrow3 = tk.Frame(mod, bg=CARD)
+        mrow3.pack(fill="x", pady=(8, 0))
+        for col in range(3):
+            mrow3.columnconfigure(col, weight=1, uniform="modules2")
+        for col, (text, key) in enumerate([
+                ("WiFi mirror (uxplay)", "uxplay_windows"),
+                ("Clean voice guide", "deepfilternet"),
+                ("Modules refresh", None)]):
+            if key:
+                b = self._button(mrow3, text,
+                                 lambda k=key: self.open_official_download(k))
+            else:
+                b = self._button(mrow3, text, self.refresh_modules)
+            b.config(width=1)
+            b.grid(row=0, column=col, sticky="ew",
+                   padx=(0, 6) if col < 2 else (0, 0))
+        self._label(
+            mod,
+            "Clean voice: OBS me mic par Filters → Noise Suppression → "
+            "RNNoise chuno (OBS me pehle se hai, alag install nahi). "
+            "Recorded audio ki gehri safai ke liye DeepFilterNet optional "
+            "hai — 'Clean voice guide' se official page khulega. "
+            "3-OPTIONAL-COMPONENTS.bat se bhi optional cheezein ek-ek "
+            "karke official jagah se la sakte ho.",
+            muted=True, size=9).pack(anchor="w", pady=(10, 0))
+
+        # --- OBS connect card ---
+        obsc = self._card(body, "9.  OBS CONNECT  (canvas check)")
+        self._label(
+            obsc,
+            "OBS khula ho aur Tools → WebSocket Server Settings ON ho to "
+            "app OBS se connect karke canvas size check kar degi "
+            "(1080x1920 vertical hai ya nahi). Password wahi dalo jo OBS "
+            "me set hai — wo sirf is PC ki settings me rahega, kahin "
+            "bheja nahi jayega.",
+            muted=True, size=9).pack(anchor="w", pady=(0, 8))
+        orow = tk.Frame(obsc, bg=CARD)
+        orow.pack(fill="x")
+        tk.Label(orow, text="Host", bg=CARD, fg=MUTED,
+                 font=("Segoe UI", 9)).pack(side="left")
+        self.obs_host_var = tk.StringVar(value=self.saved_obs_host)
+        tk.Entry(orow, textvariable=self.obs_host_var, width=14,
+                 bg=BTN, fg=TEXT, insertbackground=TEXT,
+                 relief="flat").pack(side="left", padx=(4, 10))
+        tk.Label(orow, text="Port", bg=CARD, fg=MUTED,
+                 font=("Segoe UI", 9)).pack(side="left")
+        self.obs_port_var = tk.StringVar(value=str(self.saved_obs_port))
+        tk.Entry(orow, textvariable=self.obs_port_var, width=7,
+                 bg=BTN, fg=TEXT, insertbackground=TEXT,
+                 relief="flat").pack(side="left", padx=(4, 10))
+        tk.Label(orow, text="Password", bg=CARD, fg=MUTED,
+                 font=("Segoe UI", 9)).pack(side="left")
+        self.obs_password_var = tk.StringVar(value=self.saved_obs_password)
+        tk.Entry(orow, textvariable=self.obs_password_var, width=16,
+                 show="•", bg=BTN, fg=TEXT, insertbackground=TEXT,
+                 relief="flat").pack(side="left", padx=(4, 0))
+        orow2 = tk.Frame(obsc, bg=CARD)
+        orow2.pack(fill="x", pady=(10, 0))
+        for col in range(2):
+            orow2.columnconfigure(col, weight=1, uniform="obs")
+        self.obs_open_btn = self._button(orow2, "OBS kholo", self.open_obs)
+        self.obs_open_btn.config(width=1)
+        self.obs_open_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.obs_check_btn = self._button(
+            orow2, "OBS connect + canvas check", self.check_obs,
+            accent=True)
+        self.obs_check_btn.config(width=1)
+        self.obs_check_btn.grid(row=0, column=1, sticky="ew")
+        self.obs_status_label = tk.Label(
+            obsc,
+            text="OBS kholo, WebSocket Server ON karo, phir check dabao.",
+            bg=CARD, fg=TEXT, font=("Segoe UI", 10), wraplength=640,
+            justify="left")
+        self.obs_status_label.pack(anchor="w", pady=(10, 0))
+        self._wrap_widgets.append(self.obs_status_label)
+
+
+    # ---------------- reference quality (natural voice) ----------------
+    @staticmethod
+    def _read_audio_mono(path, max_seconds=60):
+        """Audio ko mono float samples me padho. soundfile ho to sab
+        format, warna stdlib wave se sirf WAV. (samples, sr) ya None."""
+        try:
+            import soundfile as sf
+            data, sr = sf.read(str(path), dtype="float32",
+                               always_2d=True)
+            mono = [float(sum(row) / len(row)) for row in data]
+            return mono[: int(sr * max_seconds)], int(sr)
+        except Exception:
+            pass
+        try:
+            import wave
+            with wave.open(str(path), "rb") as w:
+                sr = w.getframerate()
+                ch = w.getnchannels()
+                width = w.getsampwidth()
+                frames = w.readframes(min(w.getnframes(),
+                                          sr * max_seconds))
+            if width == 2:
+                vals = struct.unpack("<%dh" % (len(frames) // 2), frames)
+                scale = 32768.0
+            elif width == 4:
+                vals = struct.unpack("<%di" % (len(frames) // 4), frames)
+                scale = 2147483648.0
+            elif width == 1:
+                vals = [b - 128 for b in frames]
+                scale = 128.0
+            else:
+                return None
+            mono = []
+            for i in range(0, len(vals) - ch + 1, ch):
+                mono.append(sum(vals[i:i + ch]) / ch / scale)
+            return mono, sr
+        except Exception:
+            return None
+
+    @staticmethod
+    def _estimate_pitch_hz(samples, sr):
+        """Loud frames par autocorrelation se pitch ka andaza (Hz).
+        Pakka measurement nahi, sirf salah ke liye. Na mile to None."""
+        if sr <= 0 or len(samples) < sr // 2:
+            return None
+        # 16kHz ke aas-paas downsample karke hisaab halka rakho
+        step = max(1, int(round(sr / 16000)))
+        ds = samples[::step]
+        dsr = sr / step
+        frame = int(dsr * 0.04)
+        if frame < 80:
+            return None
+        # sabse loud 12 frames chuno
+        cands = []
+        for start in range(0, len(ds) - frame, frame):
+            seg = ds[start:start + frame]
+            rms = math.sqrt(sum(x * x for x in seg) / frame)
+            cands.append((rms, start))
+        cands.sort(reverse=True)
+        min_lag = int(dsr / 400)   # 400 Hz se uncha nahi
+        max_lag = int(dsr / 60)    # 60 Hz se neecha nahi
+        pitches = []
+        for rms, start in cands[:12]:
+            if rms < 0.02:
+                continue
+            seg = ds[start:start + frame]
+            mean = sum(seg) / frame
+            seg = [x - mean for x in seg]
+            best_lag, best_val = None, 0.0
+            energy = sum(x * x for x in seg) or 1.0
+            for lag in range(min_lag, min(max_lag, frame - 1)):
+                val = sum(seg[i] * seg[i + lag]
+                          for i in range(frame - lag)) / energy
+                if val > best_val:
+                    best_val, best_lag = val, lag
+            if best_lag and best_val > 0.45:
+                pitches.append(dsr / best_lag)
+        if not pitches:
+            return None
+        pitches.sort()
+        return pitches[len(pitches) // 2]
+
+    @classmethod
+    def analyze_reference_quality(cls, path):
+        """Reference audio quality check: (ok True/False/None, text).
+        Duration, volume, shor (SNR andaza), clipping, pitch.
+        Kharab reference = AI jaisi voice, ye saaf batao."""
+        path = Path(path)
+        if not path.exists():
+            return (False, "🔴 Reference audio nahi mili — VOICE BADLO "
+                           "se saaf 15-30 second ki recording do, warna "
+                           "voice AI jaisi lagegi.")
+        got = cls._read_audio_mono(path)
+        if not got:
+            return (None, "🟡 Reference quality check nahi ho paya "
+                          "(format padh nahi paya). Saaf 15-30 second, "
+                          "band kamre ki recording sabse best rehti hai.")
+        samples, sr = got
+        if not samples or sr <= 0:
+            return (False, "🔴 Reference audio khaali lagti hai — saaf "
+                           "15-30 second ki recording do.")
+        dur = len(samples) / sr
+        peak = max(abs(x) for x in samples)
+        rms_all = math.sqrt(sum(x * x for x in samples) / len(samples))
+        clip_pct = 100.0 * sum(1 for x in samples
+                               if abs(x) > 0.99) / len(samples)
+        frame = max(1, int(sr * 0.02))
+        frame_db = []
+        for start in range(0, len(samples) - frame + 1, frame):
+            seg = samples[start:start + frame]
+            r = math.sqrt(sum(x * x for x in seg) / frame)
+            frame_db.append(20 * math.log10(r) if r > 1e-9 else -90.0)
+        frame_db.sort()
+        def pct(q):
+            if not frame_db:
+                return -90.0
+            return frame_db[min(len(frame_db) - 1,
+                                int(q * len(frame_db)))]
+        noise_db = pct(0.10)      # shor ka andaza (sabse shaant hisse)
+        speech_db = pct(0.90)     # bolne ki awaaz ka level
+        snr = speech_db - noise_db
+        silence_pct = 100.0 * sum(1 for d in frame_db
+                                  if d < -50) / max(1, len(frame_db))
+        pitch = cls._estimate_pitch_hz(samples, sr)
+
+        problems = []
+        if dur < 8:
+            problems.append(f"bahut chhoti hai ({dur:.0f}s) — 15-30s do")
+        elif dur < 12:
+            problems.append(f"thodi chhoti hai ({dur:.0f}s) — 15-30s best hai")
+        if peak < 0.08 or rms_all < 0.01:
+            problems.append("volume bahut kam hai — mic paas rakh kar "
+                            "tez saaf bolo")
+        if clip_pct > 0.5:
+            problems.append("awaaz phat rahi hai (clipping) — volume/"
+                            "gain kam karke dobara record karo")
+        # SNR andaza tabhi bharosemand hai jab recording me shaant
+        # hisse hon jahan shor naapa ja sake. Lagatar bolti recording
+        # me shaant hissa hi nahi hota — wahan galat warning mat do.
+        snr_reliable = noise_db < -25 or silence_pct > 3
+        if snr_reliable and snr < 15:
+            problems.append(f"peeche shor zyada hai (SNR andaza "
+                            f"{snr:.0f} dB) — pankha/AC band, band kamra")
+        elif snr_reliable and snr < 22:
+            problems.append(f"halka shor hai (SNR andaza {snr:.0f} dB) "
+                            "— aur saaf recording se voice aur natural hogi")
+        if silence_pct > 55:
+            problems.append("aadhi se zyada khaamoshi hai — lagatar "
+                            "bolti hui recording do")
+
+        pitch_text = ""
+        if pitch:
+            pitch_text = (f" Pitch andaza ~{pitch:.0f} Hz — mic par isi "
+                          "ke aas-paas apni natural pitch me bolo, bahut "
+                          "uncha/neecha bologe to AI jaisa lagega.")
+        if problems:
+            hard = (dur < 8 or peak < 0.08 or clip_pct > 0.5
+                    or (snr_reliable and snr < 15))
+            icon = "🔴" if hard else "🟡"
+            return (False if hard else None,
+                    f"{icon} Reference quality: {dur:.0f}s — "
+                    + "; ".join(problems)
+                    + ". Kharab reference par voice AI/robot jaisi "
+                      "lagegi." + pitch_text)
+        snr_text = f" (SNR andaza {snr:.0f} dB)" if snr_reliable else ""
+        return (True,
+                f"🟢 Reference quality achhi hai: {dur:.0f}s, saaf awaaz"
+                f"{snr_text}. Isi se voice sabse natural "
+                "banegi." + pitch_text)
+
+    def _reference_quality(self):
+        """Cache ke saath quality check (dashboard baar-baar refresh
+        hota hai, har baar file nahi padhni)."""
+        try:
+            st = Path(self.reference_path).stat()
+            key = (self.reference_path, st.st_mtime, st.st_size)
+        except Exception:
+            key = (self.reference_path, None, None)
+        if getattr(self, "_ref_quality_key", None) != key:
+            self._ref_quality_key = key
+            self._ref_quality = self.analyze_reference_quality(
+                self.reference_path)
+        return self._ref_quality
+
+    # ---------------- dashboard / one click (v2.0.0) ----------------
+
+    @staticmethod
+    def classify_output_route(output_name):
+        """Output route: (ok True/False/None, bada saaf text).
+        Samne wala sunega ya nahi, yehi asal baat hai."""
+        name = (output_name or "").strip()
+        low = name.lower()
+        if not name:
+            return (False, "🔴 Output nahi chuna — samne wala kuch "
+                           "nahi sunega. Card 2 me output chuno.")
+        if "cable input" in low:
+            return (True, f"🟢 {name} — Discord/OBS route. Samne wala "
+                          "cloned voice sunega (Discord/OBS me mic "
+                          "'CABLE Output' rakho).")
+        # USB sound card ka naam aksar "Speakers (USB Audio Device)"
+        # hota hai — isliye USB pehle check karo, lekin USB headset/
+        # headphone par samne wala nahi sunega.
+        if "usb" in low and not any(w in low for w in (
+                "headphone", "headset", "earphone")):
+            return (True, f"🟢 {name} — game cable route. Is USB sound "
+                          "card se cable iPhone ke mic me jaye to "
+                          "samne wala cloned voice sunega.")
+        if any(w in low for w in ("speaker", "headphone", "headset",
+                                  "earphone")):
+            return (False, f"🔴 {name} — ye speaker/headphone hai, "
+                           "samne wala NAHI sunega! Game ke liye USB "
+                           "sound card (cable route) ya Discord/OBS ke "
+                           "liye CABLE Input chuno.")
+        return (None, f"🟡 {name} — check karo: ye wahi USB sound card "
+                      "hai jisse cable iPhone me ja rahi hai? Haan to "
+                      "samne wala sunega, nahi to nahi sunega.")
+
+    @staticmethod
+    def build_dashboard_state(reference_exists, reference_name, consent,
+                              mirror_wifi_name, mirror_usb_name,
+                              mirror_running, output_name, obs_found,
+                              obs_ok, obs_text, preset_key,
+                              ref_quality=None, mirror_kind="wifi"):
+        """Dashboard ki 5 line: (ok True/False/None, text).
+        None = abhi check nahi hua / beech ki haalat (peela)."""
+        out = {}
+        if reference_exists and consent:
+            out["voice"] = (True, f"🟢 Clone ready — {reference_name} ki voice, consent tick hai")
+        elif reference_exists:
+            out["voice"] = (None, f"🟡 {reference_name} loaded hai — "
+                                  "clone ready karne ke liye upar consent "
+                                  "tick karo")
+        else:
+            out["voice"] = (False, "🔴 Voice file nahi mili — Voice badlo se chuno")
+        if mirror_running:
+            out["mirroring"] = (True, "🟢 Mirroring app chal raha hai — "
+                                      "iPhone se join karo")
+        elif mirror_wifi_name or mirror_usb_name:
+            names = " + ".join(n for n in (mirror_wifi_name,
+                                           mirror_usb_name) if n)
+            out["mirroring"] = (None, f"🟡 {names} mila hai, start karna baki hai")
+        else:
+            out["mirroring"] = (False, "🔴 Mirroring app nahi mila — "
+                                       "card 8 se official download karo")
+        out["output"] = Launcher.classify_output_route(output_name)
+        if obs_ok is True:
+            out["obs"] = (True, f"🟢 {obs_text}")
+        elif obs_ok is False:
+            out["obs"] = (False, f"🔴 {obs_text}")
+        elif obs_found:
+            out["obs"] = (None, "🟡 OBS mila hai, card 9 se connect check karo")
+        else:
+            out["obs"] = (False, "🔴 OBS nahi mila — card 8 se official download karo")
+        preset = PRESETS.get(preset_key, PRESETS["balanced"])
+        if preset_key == "fast":
+            out["delay"] = (True, "🟢 Fast — game ke liye sabse kam delay "
+                                  "(~550-750ms estimate)")
+        elif preset_key == "balanced":
+            out["delay"] = (None, "🟡 Natural (~750-950ms) — delay thoda "
+                                  "zyada, voice zyada insaan jaisi")
+        else:
+            out["delay"] = (None, f"🟡 {preset['label']} "
+                                  "(~1000-1300ms) — sabse natural, "
+                                  "callout late jayega")
+        # Natural Voice mode: preset + reference quality dono
+        ref_ok, ref_text = ref_quality if ref_quality else (None, "")
+        if preset_key == "fast":
+            nat = (None, "🟡 Fast mode — delay kam, par AI/robot wala "
+                         "ehsaas zyada ho sakta hai. Natural ke liye "
+                         "card 3 me Natural ya Sabse Natural chuno. "
+                         "Recorded clone hamesha sabse achhi quality "
+                         "(steps 25) me banta hai.")
+        elif preset_key == "balanced":
+            nat = (True, "🟢 Natural mode ON — live voice insaan jaisi, "
+                         "delay balanced. Recorded clone sabse achhi "
+                         "quality (steps 25, CFG 0.9) me banta hai.")
+        else:
+            nat = (True, "🟢 Sabse Natural mode ON — same tune/style "
+                         "sabse zyada, AI wala ehsaas sabse kam, delay "
+                         "sabse zyada. Recorded clone bhi sabse achhi "
+                         "quality me banta hai.")
+        if ref_ok is False:
+            nat = (False, "🔴 Reference kharab hai to preset jo bhi ho, "
+                          "voice AI jaisi lagegi. Upar quality warning "
+                          "dekho aur saaf 15-30s recording do.")
+        elif ref_ok is None and ref_text:
+            nat = (None, nat[1] + " Reference aur saaf ho to aur "
+                                  "natural hogi.")
+        out["natural"] = nat
+        # Mirror quality status: source + expected quality + OBS check
+        if mirror_kind == "usb":
+            src = "USB mirroring (sabse saaf source, ~1080p)"
+            src_ok = True
+        else:
+            src = "WiFi mirroring (5GHz par 1080p60 expected; " \
+                  "2.4GHz par cut/delay hoga)"
+            src_ok = None
+        if not mirror_running:
+            out["mirrorq"] = (None, f"🟡 Source chuna hai: {src}. "
+                                    "Mirroring start karna baki hai. "
+                                    "Real 8K possible nahi — 1080p "
+                                    "source ka saaf upscale hi milega.")
+        elif obs_ok is True:
+            out["mirrorq"] = (src_ok, f"{'🟢' if src_ok else '🟡'} "
+                                      f"{src} chal raha hai. OBS canvas "
+                                      "sahi hai — Window Capture, "
+                                      "Lanczos, NVENC, 6000-8000 Kbps "
+                                      "checklist card 7 me hai.")
+        else:
+            out["mirrorq"] = (None, f"🟡 {src} chal raha hai. OBS "
+                                    "setting check baki hai: canvas "
+                                    "1080x1920, Window Capture, "
+                                    "Lanczos, NVENC, bitrate "
+                                    "6000-8000 (card 7 + card 9).")
+        return out
+
+    def refresh_dashboard(self):
+        wifi = self.find_mirror_app("wifi")
+        usb = self.find_mirror_app("usb")
+        running = self.mirror_proc is not None and \
+            self.mirror_proc.poll() is None
+        state = self.build_dashboard_state(
+            Path(self.reference_path).exists(),
+            Path(self.reference_path).name,
+            bool(self.consent_var.get()),
+            wifi[0] if wifi else None,
+            usb[0] if usb else None,
+            running,
+            self.output_var.get() if hasattr(self, "output_var") else "",
+            bool(self.find_obs_app()),
+            self.obs_ok, self.obs_status_text, self.preset_key,
+            ref_quality=self._reference_quality(),
+            mirror_kind=(self.mirror_kind_var.get()
+                         if hasattr(self, "mirror_kind_var") else "wifi"))
+        colors = {True: "#3fb950", False: "#f85149", None: "#d29922"}
+        # Core flow ke 3 step bade aksharon me update karo
+        if hasattr(self, "core_step1_label"):
+            ref_name = Path(self.reference_path).name
+            if Path(self.reference_path).exists() and self.consent_var.get():
+                self.core_step1_label.config(
+                    fg=colors[True],
+                    text=f"1) Audio mil gayi ✅  Clone ready hai — "
+                         f"{ref_name} ki voice. Badalni ho to neeche "
+                         f"VOICE BADLO dabao.")
+            elif Path(self.reference_path).exists():
+                self.core_step1_label.config(
+                    fg=colors[None],
+                    text=f"1) Audio loaded hai: {ref_name} — clone ready "
+                         f"karne ke liye neeche consent tick karo.")
+            else:
+                self.core_step1_label.config(
+                    fg=colors[False],
+                    text="1) Pehle apni voice ki audio do — neeche "
+                         "VOICE BADLO dabakar MP3/WAV upload karo.")
+            ok3, text3 = state["output"]
+            self.core_step3_label.config(
+                fg=colors[ok3], text="3) Samne wala sune — " + text3)
+            if hasattr(self, "ref_quality_label"):
+                qok, qtext = self._reference_quality()
+                self.ref_quality_label.config(
+                    fg=colors[qok], text=qtext)
+        wrap = max(240, self.winfo_width() - 235)
+        for key, (ok, text) in state.items():
+            lbl = self.dash_labels.get(key)
+            if lbl is not None:
+                lbl.config(text=text, fg=colors[ok], wraplength=wrap)
+        self.refresh_modules()
+
+    def _set_mirror_kind(self, kind):
+        self.mirror_kind_var.set(kind)
+        self._refresh_kind_buttons()
+        self._save_settings()
+
+    def _refresh_kind_buttons(self):
+        if not hasattr(self, "kind_wifi_btn"):
+            return
+        kind = self.mirror_kind_var.get()
+        self.kind_wifi_btn.config(
+            bg=ACCENT if kind == "wifi" else BTN,
+            fg=ACCENT_TEXT if kind == "wifi" else TEXT)
+        self.kind_usb_btn.config(
+            bg=ACCENT if kind == "usb" else BTN,
+            fg=ACCENT_TEXT if kind == "usb" else TEXT)
+
+    @staticmethod
+    def build_oneclick_checklist(kind, mirror_name, obs_found,
+                                 output_name):
+        """One Click ke baad ki step-by-step checklist (Hinglish)."""
+        lines = ["✅ Best Settings lag gayi (Natural preset + sahi device type)."]
+        if mirror_name:
+            lines.append(f"✅ Mirroring app khul gaya: {mirror_name}")
+        else:
+            lines.append("⚠ Mirroring app nahi mila — card 8 se official "
+                         "download karke install karo, phir ye button "
+                         "dobara dabao.")
+        if kind == "wifi":
+            lines.append("1) iPhone aur PC same 5GHz WiFi par rakho.")
+            lines.append("2) iPhone: Control Center → Screen Mirroring "
+                         "→ PC ka naam chuno.")
+        else:
+            lines.append("1) iPhone USB cable se lagao, unlock karke "
+                         "Trust dabao.")
+            lines.append("2) Mirroring app ki window me screen aani chahiye.")
+        if obs_found:
+            lines.append("✅ OBS khul gaya — mirror window ko Window "
+                         "Capture me lo, canvas 1080x1920, mirror audio OFF.")
+        else:
+            lines.append("⚠ OBS nahi mila — card 8 se official OBS "
+                         "download karo.")
+        ok_route, route_text = Launcher.classify_output_route(output_name)
+        if ok_route is True:
+            lines.append("✅ " + route_text)
+        else:
+            lines.append("⚠ " + route_text)
+        lines.append("3) Game sound cable se lo (card 7 ka B hissa), "
+                     "mirror sound band rakho.")
+        lines.append("4) Sab ready lage to upar consent tick karke "
+                     "START LIVE dabao. Live tumhari marzi se hi start hoga.")
+        return lines
+
+    def one_click_setup(self):
+        kind = self.mirror_kind_var.get()
+        # 1) Best settings (Fast + MME/WASAPI), jo badla wo card 7 me dikhega
+        self.apply_best_settings()
+        # 2) Mirroring app kholo (na mile to card 6 me guide aayegi)
+        found = self.find_mirror_app(kind)
+        self.start_mirroring(kind)
+        # 3) OBS kholo agar installed hai
+        obs = self.find_obs_app()
+        if obs:
+            self.open_obs()
+        lines = self.build_oneclick_checklist(
+            kind, found[0] if found else None, bool(obs),
+            self.output_var.get())
+        self.oneclick_status_label.config(text="\n".join(lines))
+        self._save_settings()
+        self.refresh_dashboard()
+
+    # ---------------- modules (v2.0.0) ----------------
+    def open_official_download(self, key):
+        url = OFFICIAL_DOWNLOADS.get(key)
+        if not url:
+            return
+        try:
+            import webbrowser
+            webbrowser.open(url)
+        except Exception:
+            log_line("download page fail:\n" + traceback.format_exc())
+
+    @classmethod
+    def _module_search_dirs(cls):
+        dirs = [MODULES_DIR, MIRROR_DIR, ROOT_DIR]
+        for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA",
+                    "APPDATA"):
+            base = os.environ.get(env)
+            if base:
+                dirs.append(Path(base))
+                dirs.append(Path(base) / "Programs")
+        return dirs
+
+    @classmethod
+    def find_obs_app(cls, search_dirs=None, which=None):
+        """OBS exe dhundho: modules/obs, Program Files obs-studio, PATH."""
+        which = which or shutil.which
+        dirs = search_dirs if search_dirs is not None \
+            else cls._module_search_dirs()
+        for d in dirs:
+            for cand in (Path(d) / "obs" / "bin" / "64bit" / "obs64.exe",
+                         Path(d) / "obs-studio" / "bin" / "64bit" / "obs64.exe",
+                         Path(d) / "obs64.exe", Path(d) / "obs.exe"):
+                try:
+                    if cand.is_file():
+                        return str(cand)
+                except Exception:
+                    continue
+            try:
+                if Path(d).is_dir():
+                    for sub in Path(d).glob("*/bin/64bit/obs64.exe"):
+                        if sub.is_file():
+                            return str(sub)
+            except Exception:
+                continue
+        for exe in OBS_EXE_NAMES:
+            found = which(exe)
+            if found:
+                return found
+        return None
+
+    def open_obs(self):
+        path = self.find_obs_app()
+        if not path:
+            self.obs_ok = False
+            self.obs_status_text = "OBS nahi mila — card 8 se official download karo"
+            self.obs_status_label.config(text=self.obs_status_text)
+            self.refresh_dashboard()
+            return
+        try:
+            kwargs = {"cwd": str(Path(path).parent)}
+            if sys.platform.startswith("win"):
+                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+            self.obs_proc = subprocess.Popen([path], **kwargs)
+            self.obs_status_label.config(
+                text="OBS khul gaya ✅  Tools → WebSocket Server Settings "
+                     "ON karo, password set karo, phir yahan wahi password "
+                     "daalkar 'OBS connect + canvas check' dabao.")
+        except Exception:
+            log_line("OBS launch fail:\n" + traceback.format_exc())
+            self.obs_status_label.config(
+                text=f"OBS khul nahi paya ({path}). Use khud kholo.")
+
+    def refresh_modules(self):
+        if not hasattr(self, "module_labels"):
+            return
+        voice_ok = (SEEDVC_DIR / "real-time-gui.py").exists()
+        wifi = self.find_mirror_app("wifi")
+        usb = self.find_mirror_app("usb")
+        outs = []
+        for info in self.devices_by_hostapi.values():
+            outs += [n for n, _ in info.get("output", [])]
+        cable = any("CABLE Input" in o for o in outs)
+        obs = self.find_obs_app()
+        status = {
+            "voice": ("🟢 installed" if voice_ok
+                      else "🔴 1-INSTALL chalao"),
+            "mirroring": ("🟢 " + " + ".join(
+                n for n in (wifi[0] if wifi else None,
+                            usb[0] if usb else None) if n)
+                if (wifi or usb) else "🔴 download karo"),
+            "virtual_audio": ("🟢 CABLE Input mila" if cable
+                              else "🟡 nahi mila (cable route par zaroori nahi)"),
+            "obs": ("🟢 mila hai" if obs else "🔴 download karo"),
+            "clean": "🟡 OBS RNNoise guide card 8 me",
+        }
+        for key, text in status.items():
+            lbl = self.module_labels.get(key)
+            if lbl is not None:
+                lbl.config(text=text)
+
+    # ---------------- OBS websocket (v2.0.0) ----------------
+    def _obs_port_value(self):
+        try:
+            return int(self.obs_port_var.get().strip())
+        except Exception:
+            return OBS_DEFAULT_PORT
+
+    @staticmethod
+    def obs_auth_string(password, salt, challenge):
+        """obs-websocket v5 authentication string (protocol spec)."""
+        secret = base64.b64encode(
+            hashlib.sha256((password + salt).encode("utf-8")).digest()
+        ).decode("ascii")
+        return base64.b64encode(
+            hashlib.sha256((secret + challenge).encode("utf-8")).digest()
+        ).decode("ascii")
+
+    @staticmethod
+    def _ws_send_text(sock, text):
+        payload = text.encode("utf-8")
+        mask = os.urandom(4)
+        header = bytearray([0x81])
+        n = len(payload)
+        if n < 126:
+            header.append(0x80 | n)
+        elif n < 65536:
+            header.append(0x80 | 126)
+            header += struct.pack(">H", n)
+        else:
+            header.append(0x80 | 127)
+            header += struct.pack(">Q", n)
+        header += mask
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        sock.sendall(bytes(header) + masked)
+
+    @staticmethod
+    def _ws_recv_exact(sock, n):
+        data = b""
+        while len(data) < n:
+            chunk = sock.recv(n - len(data))
+            if not chunk:
+                raise ConnectionError("OBS connection band ho gaya")
+            data += chunk
+        return data
+
+    @classmethod
+    def _ws_recv_text(cls, sock):
+        while True:
+            h = cls._ws_recv_exact(sock, 2)
+            opcode = h[0] & 0x0F
+            masked = h[1] & 0x80
+            n = h[1] & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", cls._ws_recv_exact(sock, 2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", cls._ws_recv_exact(sock, 8))[0]
+            mask = cls._ws_recv_exact(sock, 4) if masked else None
+            payload = cls._ws_recv_exact(sock, n) if n else b""
+            if mask:
+                payload = bytes(b ^ mask[i % 4]
+                                for i, b in enumerate(payload))
+            if opcode == 1:      # text frame
+                return payload.decode("utf-8", "replace")
+            if opcode == 8:      # close
+                raise ConnectionError("OBS ne connection band kar diya")
+            # ping/binary ignore karke agla frame padho
+
+    @classmethod
+    def obs_canvas_check(cls, host, port, password, timeout=6):
+        """OBS se connect karke (ok, Hinglish message) do.
+        Canvas 1080x1920 hai to ok True. Password galat/OBS band
+        ho to saaf wajah ke saath ok False. Koi jhootha dawa nahi."""
+        try:
+            sock = socket.create_connection((host, port), timeout=timeout)
+        except Exception:
+            return False, ("OBS se connect nahi hua. OBS khula hai? "
+                           "Tools → WebSocket Server Settings ON hai? "
+                           f"Host/port sahi hai? ({host}:{port})")
+        try:
+            sock.settimeout(timeout)
+            key = base64.b64encode(os.urandom(16)).decode("ascii")
+            req = (f"GET / HTTP/1.1\r\nHost: {host}:{port}\r\n"
+                   "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                   f"Sec-WebSocket-Key: {key}\r\n"
+                   "Sec-WebSocket-Version: 13\r\n"
+                   "Sec-WebSocket-Protocol: obswebsocket.json\r\n\r\n")
+            sock.sendall(req.encode("ascii"))
+            resp = b""
+            while b"\r\n\r\n" not in resp:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                resp += chunk
+            if b"101" not in resp.split(b"\r\n", 1)[0]:
+                return False, ("OBS websocket ne jawab nahi diya. OBS "
+                               "update karo (28+ me websocket andar hota "
+                               "hai) aur server ON rakho.")
+            hello = json.loads(cls._ws_recv_text(sock))
+            data = hello.get("d", {})
+            identify = {"op": 1, "d": {"rpcVersion": 1}}
+            auth = data.get("authentication")
+            if auth:
+                if not password:
+                    return False, ("OBS password mang raha hai — card 9 "
+                                   "me wahi password dalo jo OBS "
+                                   "WebSocket settings me set hai.")
+                identify["d"]["authentication"] = cls.obs_auth_string(
+                    password, auth.get("salt", ""), auth.get("challenge", ""))
+            cls._ws_send_text(sock, json.dumps(identify))
+            identified = json.loads(cls._ws_recv_text(sock))
+            if identified.get("op") != 2:
+                return False, ("OBS password galat lag raha hai. OBS "
+                               "WebSocket settings wala password dobara "
+                               "check karke dalo.")
+            cls._ws_send_text(sock, json.dumps({
+                "op": 6,
+                "d": {"requestType": "GetVideoSettings",
+                      "requestId": "4le-canvas"}}))
+            for _ in range(10):
+                msg = json.loads(cls._ws_recv_text(sock))
+                if msg.get("op") != 7:
+                    continue
+                d = msg.get("d", {})
+                if d.get("requestId") != "4le-canvas":
+                    continue
+                vd = d.get("responseData", {}) or {}
+                bw, bh = vd.get("baseWidth"), vd.get("baseHeight")
+                ow, oh = vd.get("outputWidth"), vd.get("outputHeight")
+                if bw == 1080 and bh == 1920:
+                    return True, (f"OBS connect ho gaya, canvas "
+                                  f"{bw}x{bh} vertical sahi hai ✅ "
+                                  f"(output {ow}x{oh})")
+                return False, (f"OBS connect ho gaya lekin canvas "
+                               f"{bw}x{bh} hai — vertical live ke liye "
+                               "OBS Settings → Video me Base aur Output "
+                               "dono 1080x1920 karo.")
+            return False, "OBS se canvas jawab nahi aaya, dobara try karo."
+        except Exception:
+            log_line("OBS check fail:\n" + traceback.format_exc())
+            return False, ("OBS check beech me ruk gaya. OBS khula aur "
+                           "WebSocket server ON rakho, phir dobara dabao.")
+        finally:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+    def check_obs(self):
+        self._save_settings()
+        host = self.obs_host_var.get().strip() or OBS_DEFAULT_HOST
+        port = self._obs_port_value()
+        password = self.obs_password_var.get()
+        self.obs_status_label.config(text="OBS connect ho raha hai...")
+
+        def worker():
+            ok, msg = self.obs_canvas_check(host, port, password)
+            def apply():
+                self.obs_ok = ok
+                self.obs_status_text = msg
+                self.obs_status_label.config(text=msg)
+                self.refresh_dashboard()
+            self._ui(apply)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     # ---------------- quality / delay ----------------
     @staticmethod
@@ -686,17 +1747,18 @@ class Launcher(tk.Tk):
                 "kam delay (~550-750ms estimate).")
         elif preset_key == "balanced":
             lines.append(
-                "Balanced preset hai (~750-950ms estimate). Callout "
-                "late lage to Fast preset kar lo.")
+                "✅ Natural preset hai (~750-950ms estimate) — voice "
+                "insaan jaisi, delay balanced. Callout late lage to "
+                "Fast preset kar lo, par AI wala ehsaas badhega.")
         else:
             lines.append(
-                "⚠ Same Style preset hai (~1000-1300ms estimate) — "
-                "style sabse zyada par callout late jayega. Game ke "
-                "liye Fast preset rakho.")
+                "Sabse Natural preset hai (~1000-1300ms estimate) — "
+                "style sabse zyada, AI wala ehsaas sabse kam, par "
+                "callout late jayega.")
         lines.append(
             "Yaad rakho: ye settings check hai, asli delay measure "
             "nahi hua. Zero delay possible nahi — USB mirroring + "
-            "wired game sound + Fast preset sabse kam delay wala "
+            "wired game sound sabse kam delay wala "
             "setup hai.")
         return lines
 
@@ -723,16 +1785,17 @@ class Launcher(tk.Tk):
         self.quality_status_label.config(text="\n".join(lines))
 
     def apply_best_settings(self):
-        """Fast preset + MME/WASAPI prefer karo. Jo badla, status me
+        """Natural preset + MME/WASAPI prefer karo. Jo badla, status me
         saaf batao — user ki manual choice chupke se nahi badlegi."""
         changes = []
-        if self.preset_key != "fast":
+        if self.preset_key != "balanced":
             old = PRESETS[self.preset_key]["label"]
-            self.set_preset("fast")
+            self.set_preset("balanced")
             changes.append(
-                f"Preset {old} → Fast kar diya (game ke liye sabse "
-                "kam delay). Style zyada chahiye to upar se Balanced/"
-                "Same Style wapas chun sakte ho.")
+                f"Preset {old} → Natural kar diya (voice insaan "
+                "jaisi, AI wala ehsaas kam, delay balanced). Delay "
+                "aur kam chahiye to card 3 se Fast chun sakte ho, "
+                "par AI wala ehsaas badhega.")
         current = self.hostapi_var.get()
         if current not in ("MME", "Windows WASAPI"):
             names = list(self.devices_by_hostapi.keys())
@@ -758,7 +1821,7 @@ class Launcher(tk.Tk):
                     "MME/WASAPI mila nahi.")
         if not changes:
             self.quality_status_label.config(
-                text="✅ Best settings pehle se lagi hain — Fast preset "
+                text="✅ Best settings pehle se lagi hain — Natural preset "
                      f"aur device type {current} sahi hai. Ab Delay "
                      "Check dabakar sample rate bhi confirm kar lo.")
         else:
@@ -863,15 +1926,14 @@ class Launcher(tk.Tk):
         self._update_output_warning()
 
     def _update_output_warning(self):
-        out = (self.output_var.get() or "").lower()
-        if "speaker" in out:
-            self.output_warning.config(
-                text="⚠ Output speaker par hai — changed voice speaker se "
-                     "sunegi, game me nahi jayegi. Game ke liye USB sound "
-                     "card ya CABLE Input chuno. (Sirf Test sunne ke liye "
-                     "speaker theek hai.)")
-        else:
+        ok, text = self.classify_output_route(self.output_var.get())
+        if ok is True:
             self.output_warning.config(text="")
+        else:
+            self.output_warning.config(
+                text=text + " (Sirf Test sunne ke liye speaker theek hai.)")
+        if hasattr(self, "dash_labels"):
+            self.refresh_dashboard()
 
     def _device_index(self, kind, name):
         info = self.devices_by_hostapi.get(self.hostapi_var.get(), {})
@@ -916,6 +1978,9 @@ class Launcher(tk.Tk):
             self.set_status("Pehle upar consent wala tick karo, phir Start Live dabao.")
         elif not running and not self.busy:
             self.set_status("Ready hai. Mic aur output check karke Start Live dabao.")
+        self._refresh_kind_buttons()
+        if hasattr(self, "dash_labels"):
+            self.refresh_dashboard()
 
     def set_status(self, text):
         self.status_label.config(text=text)
@@ -934,7 +1999,8 @@ class Launcher(tk.Tk):
         self._save_settings()
         self._refresh_state()
         self.set_status(f"Nayi voice set ho gayi: {Path(path).name}. "
-                        "Consent tick karke Start karo.")
+                        "Upar consent tick karo — clone ready ho jayega, "
+                        "phir mic se bolo, samne wala wahi voice sunega.")
 
     # ---------------- engine ----------------
     def _validate(self):
@@ -1128,8 +2194,8 @@ class Launcher(tk.Tk):
                    "--source", str(src.resolve()),
                    "--target", str(Path(self.reference_path).resolve()),
                    "--output", str(out_dir.resolve()),
-                   "--diffusion-steps", "25",
-                   "--inference-cfg-rate", "0.9",
+                   "--diffusion-steps", str(RECORDED_STEPS),
+                   "--inference-cfg-rate", str(RECORDED_CFG),
                    "--fp16", "True"]
             log_path = LOG_DIR / "test.log"
             LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -1252,8 +2318,8 @@ class Launcher(tk.Tk):
                "--source", str(Path(source).resolve()),
                "--target", str(Path(reference).resolve()),
                "--output", str(Path(output_dir).resolve()),
-               "--diffusion-steps", "25",
-               "--inference-cfg-rate", "0.9",
+               "--diffusion-steps", str(RECORDED_STEPS),
+               "--inference-cfg-rate", str(RECORDED_CFG),
                "--fp16", "True"]
         checkpoint, config = Launcher._find_tiny_model()
         if checkpoint is not None:
@@ -1399,7 +2465,7 @@ class Launcher(tk.Tk):
     # ---------------- iPhone mirroring (USB / WiFi) ----------------
     @staticmethod
     def _mirror_search_dirs():
-        dirs = [MIRROR_DIR, ROOT_DIR]
+        dirs = [MODULE_DIRS["mirroring"], MIRROR_DIR, ROOT_DIR]
         for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA",
                     "APPDATA"):
             base = os.environ.get(env)
@@ -1459,11 +2525,12 @@ class Launcher(tk.Tk):
             else:
                 self.set_mirror_status(
                     "PC par koi USB mirroring app nahi mila.\n"
-                    "Free open-source option: Pane install karo "
-                    "('Download / Guide kholo' button se official page "
-                    "khulega). Dhyaan do: Pane/iDesktop type USB mirror "
-                    "ko naye iOS par hi picture milti hai aur Developer "
-                    "Mode ON chahiye.\n"
+                    "Free open-source best option: iPhoneMirror "
+                    "(RayrenSX) install karo — asli USB picture + sound, "
+                    "OBS ke liye saaf window. 'Download / Guide kholo' "
+                    "se official page khulega. Uska driver manager admin "
+                    "se driver laga dega, SmartScreen aaye to More info "
+                    "→ Run anyway.\n"
                     "Cable lagao, iPhone unlock karke Trust dabao, Apple "
                     "Devices/iTunes (USB driver ke liye) installed rakho. "
                     "Install ke baad yahi button dabao.")
@@ -1560,11 +2627,13 @@ class Launcher(tk.Tk):
                 "• WiFi ke liye uxplay-windows (free, open-source) — "
                 "latest release download karke install karo, Firewall "
                 "puche to Allow karo.\n"
-                "• USB ke liye Pane (free, open-source) — Pane.exe "
-                "download karo. Naye iOS + Developer Mode chahiye.\n"
+                "• USB ke liye iPhoneMirror (RayrenSX, free open-source) "
+                "— Setup exe download karke install karo, driver manager "
+                "se driver lagao. Ye WiFi AirPlay bhi karta hai, ek hi "
+                "app dono kaam karega.\n"
                 "Install ke baad wapas yahi aakar WiFi/USB button dabao. "
-                "Ya mirror exe ko app ke 'mirroring' folder me rakh do, "
-                "button khud dhundh lega.")
+                "Ya mirror exe ko app ke 'modules\\mirroring' folder me "
+                "rakh do, button khud dhundh lega.")
         except Exception:
             log_line("mirror guide fail:\n" + traceback.format_exc())
             self.set_mirror_status(
@@ -1576,8 +2645,16 @@ class Launcher(tk.Tk):
     def show_about(self):
         messagebox.showinfo(
             "About / Credits",
-            f"4LE Voice Clone Live {VERSION}\n\n"
-            "Naya v1.3.0: Quality + No Delay Setup card — mirroring "
+            f"4LE Voice Clone Live {VERSION} Next Level\n\n"
+            "Naya v2.0.0: Sabse upar AI VOICE CHANGE flow (audio do -> "
+            "clone ready -> mic se bolo -> samne wala wahi voice sune), "
+            "Natural Voice mode + reference quality check (AI jaisi "
+            "voice na lage), Dashboard, ONE CLICK STREAM SETUP, "
+            "Modules card, OBS Connect. Mirroring me real 8K possible "
+            "nahi hai (AirPlay ~1080p) — best quality recipe card 7 me "
+            "hai. Sab repo ek software me jode gaye hain — credit "
+            "CREDITS.md me.\n"
+            "v1.3.0: Quality + No Delay Setup card — mirroring "
             "quality clean, game sound wired loopback se bina delay, "
             "real time voice ke liye Fast preset salah, Delay Check "
             "aur Best Settings button.\n"
@@ -1588,9 +2665,12 @@ class Launcher(tk.Tk):
             "v1.1.0: Recorded Audio Clone — pehle se recorded audio "
             "upload karo, bina bole wo tumhari reference voice me badal "
             "jayegi (converted_audio folder me save hogi).\n\n"
-            "Mirroring tools (alag se install hote hain, is app me "
-            "embed nahi hain): uxplay-windows / FDH2-UxPlay (GPL-3.0), "
-            "Pane (GPL-3.0). Unka credit unhi ka hai.\n\n"
+            "Modules ke engine (alag se install hote hain, is app me "
+            "embed nahi hain): iPhoneMirror RayrenSX (GPL-3.0), "
+            "uxplay-windows / FDH2-UxPlay (GPL-3.0), Pane (GPL-3.0), "
+            "OBS Studio + obs-websocket (GPL-2.0), VB-CABLE (VB-Audio, "
+            "freeware), RNNoise (BSD), DeepFilterNet (MIT/Apache-2.0). "
+            "Unka credit unhi ka hai, poori list CREDITS.md me hai.\n\n"
             "Launcher aur pack: 4LE (hamara apna code).\n\n"
             "Voice conversion engine: Seed-VC\n"
             "Repo: github.com/Plachtaa/seed-vc\n"
