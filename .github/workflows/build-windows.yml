@@ -1,0 +1,111 @@
+# 4LE Voice Clone Live — Windows exe build
+#
+# Exe sirf launcher hai (Tkinter + sounddevice). Voice engine
+# (Seed-VC + PyTorch + model, 5-7 GB) exe me embed nahi hota —
+# pehle run par app setup (1-INSTALL.bat) chalane ko puchti hai.
+# Support files (bat/scripts/README) exe ke andar band hain aur
+# pehle run par exe wale folder me nikal aati hain.
+# User ki voice exe/release me kabhi nahi hoti (privacy).
+#
+# Chalane ka tareeka:
+#   - Actions tab -> "Build Windows EXE" -> Run workflow
+#   - ya v* tag push karo (jaise v2.0.1) -> exe Release me attach hoga
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Code checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.11 setup
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: PyInstaller + sounddevice install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller sounddevice
+
+      - name: Support files taiyaar karo (exe ke andar jayengi)
+        shell: pwsh
+        run: |
+          $files = @(
+            "1-INSTALL.bat", "2-RUN.bat", "check.bat",
+            "3-OPTIONAL-COMPONENTS.bat", "README-HINGLISH.md",
+            "CREDITS.md",
+            "app/download_models.py", "app/patch_autostart.py",
+            "app/requirements-4le.txt",
+            "modules/voice/README.md", "modules/mirroring/README.md",
+            "modules/obs/README.md", "modules/clean/README.md",
+            "modules/virtual-audio/README.md"
+          )
+          foreach ($f in $files) {
+            $dst = Join-Path "support" $f
+            New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+            Copy-Item $f $dst -Force
+          }
+          Get-ChildItem -Recurse support | ForEach-Object { $_.FullName }
+
+      - name: Voice file exe me nahi hai — pakka check
+        shell: pwsh
+        run: |
+          $bad = Get-ChildItem -Recurse support, app -Include *.wav, *.mp3 -ErrorAction SilentlyContinue
+          if ($bad) { $bad; throw "Voice/audio file mil gayi — build roka gaya (privacy)" }
+          Write-Host "OK: koi voice/audio file nahi hai"
+
+      - name: Exe banao (onefile, windowed — console nahi)
+        run: >
+          python -m PyInstaller
+          --onefile
+          --windowed
+          --name 4LE-Voice-Clone-Live
+          --collect-all sounddevice
+          --add-data "support;support"
+          app/launcher.py
+
+      - name: Exe bana ya nahi — check
+        shell: pwsh
+        run: |
+          $exe = "dist/4LE-Voice-Clone-Live.exe"
+          if (-not (Test-Path $exe)) { throw "Exe nahi bana" }
+          $size = [math]::Round((Get-Item $exe).Length / 1MB, 1)
+          Write-Host "Exe ready: $exe ($size MB)"
+
+      - name: Artifact upload (Actions page se download)
+        uses: actions/upload-artifact@v4
+        with:
+          name: 4LE-Voice-Clone-Live-exe
+          path: dist/4LE-Voice-Clone-Live.exe
+
+      - name: Release me exe attach karo (sirf tag par)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/4LE-Voice-Clone-Live.exe
+          body: |
+            ## 4LE Voice Clone Live — Windows exe
+
+            1. `4LE-Voice-Clone-Live.exe` download karo.
+            2. Exe ko simple folder me rakho, jaise `C:\4LE-Voice-Clone-Live`
+               (purana app folder hai to exe usi me rakho — wahi ka engine
+               aur voice chalegi, dobara setup nahi lagega).
+            3. Double-click karo. Engine install na ho to app pehle run par
+               setup chalane ko puchegi — pehli baar 5-7 GB download hoga.
+            4. Voice exe ke andar nahi hoti (privacy). Apni voice app me
+               VOICE BADLO button se upload karo.
+            5. SmartScreen aaye to: More info -> Run anyway (exe unsigned hai).
+
+            Sirf apni ya permission wali voice use karo.
+            Engine: Seed-VC (GPL-3.0), credit CREDITS.md me hai.
