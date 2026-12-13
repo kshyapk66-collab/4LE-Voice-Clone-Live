@@ -8,6 +8,7 @@ Recorded audio clone + live voice changer for BGMI gaming (PC + iPhone screen mi
 
 1. **Recorded Audio Clone (bolna nahi padega)** — pehle se recorded MP3/WAV upload karo, wo loaded reference voice me badal jayegi. Play karke suno, file `converted_audio/` me save hogi.
 2. **iPhone Mirroring (USB + WiFi)** — card 6 se installed mirroring app (ZenLink/uxplay-windows WiFi ke liye, Pane/iMirror USB ke liye) ek click me khulta hai; na mile to official download guide milti hai. Mirroring sirf screen laata hai, changed voice cable/virtual mic se hi game me jayegi.
+3. **Quality + No Delay Setup (v1.3.0)** — card 7: mirroring quality clean (USB > WiFi 5GHz > 2.4GHz, 1080p60, OBS NVENC/Lanczos), game sound wired loopback se bina mirror delay, real time voice ke liye Fast preset, Delay Check + Best Settings button. Zero delay possible nahi, ye setup delay sabse kam karta hai.
 3. **Live Voice** — PC mic se bolo, changed voice game/Discord/OBS me jayegi (USB sound card + cable route iPhone ke liye, ya VB-CABLE Discord/OBS ke liye).
 
 ## Setup (Windows)

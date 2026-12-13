@@ -25,7 +25,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-VERSION = "v1.2.0"
+VERSION = "v1.3.0"
 
 APP_DIR = Path(__file__).resolve().parent
 ROOT_DIR = APP_DIR.parent
@@ -532,6 +532,241 @@ class Launcher(tk.Tk):
             wraplength=640, justify="left")
         sach.pack(anchor="w", pady=(8, 0))
         self._wrap_widgets.append(sach)
+
+        # --- Quality + no-delay setup card ---
+        # Sach: zero delay possible nahi hai. USB mirroring sabse kam
+        # delay, WiFi AirPlay audio me delay + cuts aate hain, isliye
+        # game sound wired loopback se lena sabse tez aur saaf hai.
+        qual = self._card(body, "7.  QUALITY + NO DELAY SETUP")
+        self._label(
+            qual,
+            "Zero delay possible nahi hai — lekin sahi setup se delay "
+            "itna kam ho jayega ki game me pata nahi chalega.",
+            size=10, bold=True).pack(anchor="w", pady=(0, 8))
+
+        self._label(qual, "A) Mirroring quality clean rakho",
+                    size=10, bold=True).pack(anchor="w")
+        self._label(
+            qual,
+            "Ranking: USB cable (sabse clean, sabse kam delay) > "
+            "WiFi 5GHz > WiFi 2.4GHz (sabse zyada delay/cut).\n"
+            "• WiFi par ho to iPhone aur PC dono 5GHz wale same WiFi "
+            "par rakho, router paas rakho, beech me deewar kam rakho.\n"
+            "• Mirror app me quality 1080p60 chuno (iPhone AirPlay ki "
+            "max quality yahi hai, isse upar sirf upscale hota hai).\n"
+            "• OBS me mirror window ko Window Capture se lo, canvas "
+            "1080x1920 (vertical live), scaling filter Lanczos, "
+            "encoder NVENC (GTX 1660 Super ka hardware encoder), "
+            "bitrate 6000-8000 Kbps rakho taaki picture saaf rahe "
+            "aur GPU par load bhi kam pade.",
+            muted=True, size=9).pack(anchor="w", pady=(2, 8))
+
+        self._label(qual, "B) Game sound bina delay ke (sabse zaroori)",
+                    size=10, bold=True).pack(anchor="w")
+        self._label(
+            qual,
+            "Game sound mirror se MAT lo — WiFi mirror audio me "
+            "100-250ms delay aur beech-beech me cut aata hai.\n"
+            "Wired loopback route (tez + saaf):\n"
+            "iPhone → Lightning adapter → TRRS splitter → splitter ke "
+            "HEADPHONE socket se aux cable → PC line-in / USB sound "
+            "card ke mic input → wahan se apne headphone me suno.\n"
+            "• Windows Sound settings me us line-in par 'Listen to "
+            "this device' ON karo (ya OBS me monitoring ON karo).\n"
+            "• OBS me mirror audio OFF rakho, game sound ke liye wahi "
+            "line-in input chuno — warna double awaaz/echo aayega.\n"
+            "• Sab audio devices ka sample rate 48000 Hz rakho "
+            "(Windows Sound → device → Properties → Advanced), aur "
+            "'Exclusive mode' wala tick hata do — rate alag-alag "
+            "hone se resampling delay aur cut aata hai.",
+            muted=True, size=9).pack(anchor="w", pady=(2, 8))
+
+        self._label(qual, "C) Real time voice change — delay kam rakho",
+                    size=10, bold=True).pack(anchor="w")
+        self._label(
+            qual,
+            "• Game callout ke liye Fast preset rakho "
+            "(delay estimate ~550-750ms). Balanced ~750-950ms, "
+            "Same Style ~1000-1300ms — style zyada, callout late.\n"
+            "• Device type MME ya Windows WASAPI rakho, WDM-KS par "
+            "device/sample-rate ki dikkat aa sakti hai.\n"
+            "• Mic aur output dono ka sample rate 48000 Hz match rakho.\n"
+            "• Live ke time GPU par dusra heavy kaam (game render, "
+            "dusra AI app) mat chalao — voice atakegi aur delay badhega.",
+            muted=True, size=9).pack(anchor="w", pady=(2, 10))
+
+        qrow = tk.Frame(qual, bg=CARD)
+        qrow.pack(fill="x")
+        for col in range(2):
+            qrow.columnconfigure(col, weight=1, uniform="quality")
+        self.delay_check_btn = self._button(
+            qrow, "Delay Check karo", self.check_delay, accent=True)
+        self.delay_check_btn.config(width=1, pady=11)
+        self.delay_check_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.best_settings_btn = self._button(
+            qrow, "Best Settings Lagao", self.apply_best_settings,
+            accent=True)
+        self.best_settings_btn.config(width=1, pady=11)
+        self.best_settings_btn.grid(row=0, column=1, sticky="ew")
+        self.quality_status_label = tk.Label(
+            qual,
+            text="Delay Check dabao — mic/output ka sample rate aur "
+                 "settings check karke report dunga. "
+                 "Best Settings se Fast preset + sahi device type lag jayega.",
+            bg=CARD, fg=TEXT, font=("Segoe UI", 10), wraplength=640,
+            justify="left")
+        self.quality_status_label.pack(anchor="w", pady=(10, 0))
+        self._wrap_widgets.append(self.quality_status_label)
+
+    # ---------------- quality / delay ----------------
+    @staticmethod
+    def build_delay_report(hostapi, mic_name, out_name,
+                           mic_rate, out_rate, preset_key):
+        """Delay check ki Hinglish report lines. Asli delay measure
+        nahi hota — sirf settings check hoti hain jo delay badhati
+        ya ghatati hain. Stub test ke liye alag rakha hai."""
+        lines = []
+        hostapi = hostapi or ""
+        if "WDM-KS" in hostapi:
+            lines.append(
+                "⚠ Device type WDM-KS hai — is par device naam aur "
+                "sample rate ki dikkat aa sakti hai. Upar Device type "
+                "me MME ya Windows WASAPI chuno.")
+        elif hostapi in ("MME", "Windows WASAPI"):
+            lines.append(f"✅ Device type {hostapi} sahi hai.")
+        elif hostapi:
+            lines.append(
+                f"Device type {hostapi} hai — MME ya Windows WASAPI "
+                "zyada safe rehta hai.")
+        else:
+            lines.append("⚠ Device type chuna hi nahi hai — pehle "
+                         "upar Audio card me device chuno.")
+
+        def _rate_text(name, rate):
+            if rate:
+                return f"{name or '(naam nahi)'} — {int(rate)} Hz"
+            return f"{name or '(naam nahi)'} — sample rate pata nahi chala"
+
+        lines.append("Mic: " + _rate_text(mic_name, mic_rate))
+        lines.append("Output: " + _rate_text(out_name, out_rate))
+        if mic_rate and out_rate:
+            if int(mic_rate) == int(out_rate) == 48000:
+                lines.append(
+                    "✅ Dono ka sample rate 48000 Hz match hai — "
+                    "resampling delay nahi aayega.")
+            elif int(mic_rate) == int(out_rate):
+                lines.append(
+                    f"Sample rate dono ka {int(mic_rate)} Hz match hai. "
+                    "48000 Hz kar sako to aur best rahega (Windows "
+                    "Sound → device → Properties → Advanced).")
+            else:
+                lines.append(
+                    "⚠ Mic aur output ka sample rate alag hai — isse "
+                    "resampling delay aur awaaz cut ho sakti hai. Dono "
+                    "ko 48000 Hz karo (Windows Sound → device → "
+                    "Properties → Advanced, 'Exclusive mode' tick hatao).")
+
+        out_low = (out_name or "").lower()
+        if "speaker" in out_low:
+            lines.append(
+                "⚠ Output speaker par hai — changed voice speaker se "
+                "sunegi, game me nahi jayegi. Game ke liye USB sound "
+                "card, Discord/OBS ke liye CABLE Input chuno.")
+        elif "cable input" in out_low:
+            lines.append(
+                "✅ Output CABLE Input hai — Discord/OBS route sahi hai.")
+        elif out_name:
+            lines.append(
+                "✅ Output speaker nahi hai — cable route ke liye "
+                "theek hai (USB sound card ho to best).")
+
+        if preset_key == "fast":
+            lines.append(
+                "✅ Fast preset laga hai — game callout ke liye sabse "
+                "kam delay (~550-750ms estimate).")
+        elif preset_key == "balanced":
+            lines.append(
+                "Balanced preset hai (~750-950ms estimate). Callout "
+                "late lage to Fast preset kar lo.")
+        else:
+            lines.append(
+                "⚠ Same Style preset hai (~1000-1300ms estimate) — "
+                "style sabse zyada par callout late jayega. Game ke "
+                "liye Fast preset rakho.")
+        lines.append(
+            "Yaad rakho: ye settings check hai, asli delay measure "
+            "nahi hua. Zero delay possible nahi — USB mirroring + "
+            "wired game sound + Fast preset sabse kam delay wala "
+            "setup hai.")
+        return lines
+
+    def _device_sample_rate(self, kind, name):
+        idx = self._device_index(kind, name)
+        if idx is None or self.sd is None:
+            return None
+        try:
+            info = self.sd.query_devices(idx)
+            rate = info.get("default_samplerate")
+            return float(rate) if rate else None
+        except Exception:
+            log_line("sample rate check fail:\n" + traceback.format_exc())
+            return None
+
+    def check_delay(self):
+        mic_name = self.input_var.get()
+        out_name = self.output_var.get()
+        lines = self.build_delay_report(
+            self.hostapi_var.get(), mic_name, out_name,
+            self._device_sample_rate("input", mic_name),
+            self._device_sample_rate("output", out_name),
+            self.preset_key)
+        self.quality_status_label.config(text="\n".join(lines))
+
+    def apply_best_settings(self):
+        """Fast preset + MME/WASAPI prefer karo. Jo badla, status me
+        saaf batao — user ki manual choice chupke se nahi badlegi."""
+        changes = []
+        if self.preset_key != "fast":
+            old = PRESETS[self.preset_key]["label"]
+            self.set_preset("fast")
+            changes.append(
+                f"Preset {old} → Fast kar diya (game ke liye sabse "
+                "kam delay). Style zyada chahiye to upar se Balanced/"
+                "Same Style wapas chun sakte ho.")
+        current = self.hostapi_var.get()
+        if current not in ("MME", "Windows WASAPI"):
+            names = list(self.devices_by_hostapi.keys())
+            target = None
+            for pref in ("MME", "Windows WASAPI"):
+                if pref in names:
+                    target = pref
+                    break
+            if target:
+                # Mic/output ke naam yaad rakho taaki naye device
+                # type me wahi device wapas mil jaye.
+                self.saved_input = self.input_var.get()
+                self.saved_output = self.output_var.get()
+                self.hostapi_var.set(target)
+                self._fill_devices()
+                changes.append(
+                    f"Device type {current or '(koi nahi)'} → {target} "
+                    "kar diya. Mic/output dobara check kar lo, naam "
+                    "thoda alag dikh sakta hai.")
+            elif current:
+                changes.append(
+                    f"Device type {current} hi rakha hai — is PC par "
+                    "MME/WASAPI mila nahi.")
+        if not changes:
+            self.quality_status_label.config(
+                text="✅ Best settings pehle se lagi hain — Fast preset "
+                     f"aur device type {current} sahi hai. Ab Delay "
+                     "Check dabakar sample rate bhi confirm kar lo.")
+        else:
+            self.quality_status_label.config(
+                text="Best settings laga di hain:\n• " +
+                     "\n• ".join(changes) +
+                     "\nAb Delay Check dabakar sample rate confirm kar lo.")
+        self._save_settings()
 
     # ---------------- devices ----------------
     def refresh_devices(self):
@@ -1342,7 +1577,11 @@ class Launcher(tk.Tk):
         messagebox.showinfo(
             "About / Credits",
             f"4LE Voice Clone Live {VERSION}\n\n"
-            "Naya v1.2.0: iPhone Mirroring (USB + WiFi) card — installed "
+            "Naya v1.3.0: Quality + No Delay Setup card — mirroring "
+            "quality clean, game sound wired loopback se bina delay, "
+            "real time voice ke liye Fast preset salah, Delay Check "
+            "aur Best Settings button.\n"
+            "v1.2.0: iPhone Mirroring (USB + WiFi) card — installed "
             "mirroring app ek click me khulta hai, na mile to official "
             "download guide milti hai. Mirroring sirf screen laata hai; "
             "changed voice game me cable/virtual mic se hi jayegi.\n"

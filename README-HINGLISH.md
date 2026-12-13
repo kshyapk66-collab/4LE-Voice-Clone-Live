@@ -1,4 +1,4 @@
-# 4LE Voice Clone Live v1.2.0 — README (Hinglish)
+# 4LE Voice Clone Live v1.3.0 — README (Hinglish)
 
 **v1.1.0 naya feature — Recorded Audio Clone (bolna nahi padega):** Test me bolna nahi padega. Pehle se recording ki hui audio file upload karo, app use tumhari reference voice me badal kar de degi. Neeche "Recorded Audio Clone" wala section dekho.
 
@@ -222,6 +222,60 @@ Agar teammates Discord par hain, to cable ki zaroorat nahi:
 3. OBS live me bhi mic source = **CABLE Output** rakho, tumhari changed
    voice stream par jayegi. Apni asli voice wala mic OBS me mat rakho,
    warna dono awaazein jayengi.
+
+---
+
+## Quality Clean + No Game Sound Delay + Real Time Voice (v1.3.0)
+
+App ke neeche **card 7 "QUALITY + NO DELAY SETUP"** me ye sab ek jagah
+likha hai. **Delay Check karo** button mic/output ka sample rate aur
+settings check karke report deta hai, **Best Settings Lagao** button
+Fast preset + sahi device type (MME/WASAPI) laga deta hai aur status me
+bata deta hai kya badla. Sach pehle: **zero delay possible nahi hai** —
+neeche wala setup delay sabse kam kar deta hai.
+
+### A) Mirroring quality clean
+
+Ranking: **USB cable (sabse clean, sabse kam delay) > WiFi 5GHz >
+WiFi 2.4GHz (sabse zyada delay/cut).**
+
+- WiFi par ho to iPhone aur PC dono **5GHz wale same WiFi** par rakho,
+  router paas rakho.
+- Mirror app me quality **1080p60** chuno — iPhone AirPlay ki max
+  quality yahi hai, isse upar sirf upscale hota hai, asal quality
+  nahi badhti.
+- OBS: mirror window **Window Capture** se lo, canvas **1080x1920**
+  (vertical live), scaling filter **Lanczos**, encoder **NVENC**,
+  bitrate **6000–8000 Kbps**. Picture saaf rahegi, GPU load kam padega.
+
+### B) Game sound bina delay ke — wired loopback
+
+Game sound **mirror se mat lo**: WiFi mirror audio me 100–250 ms delay
+aur beech-beech me cut aata hai. Wired route tez aur saaf hai:
+
+```
+iPhone → Lightning adapter → TRRS splitter
+splitter HEADPHONE socket → aux cable → PC line-in / USB sound card mic input
+PC par wahi input apne headphone me suno (Listen/monitoring)
+OBS me game sound = wahi line-in, mirror audio OFF
+```
+
+- Windows Sound me us line-in par **"Listen to this device"** ON karo,
+  ya OBS me us source ki monitoring ON karo.
+- OBS me **mirror audio OFF** rakho warna double awaaz/echo aayega.
+- Sab audio devices ka sample rate **48000 Hz** rakho (Windows Sound →
+  device → Properties → Advanced) aur **"Exclusive mode"** tick hata
+  do. Rate alag-alag hone se resampling delay aur cut aata hai.
+
+### C) Real time voice change — delay kam
+
+- Game callout ke liye **Fast preset** (~550–750 ms estimate).
+  Balanced ~750–950 ms, Same Style ~1000–1300 ms — style zyada,
+  callout late.
+- Device type **MME ya Windows WASAPI** rakho, WDM-KS par
+  device/sample-rate ki dikkat aa sakti hai.
+- Mic aur output dono **48000 Hz** match rakho.
+- Live ke time GPU par dusra heavy kaam mat chalao — voice atakegi.
 
 ---
 
