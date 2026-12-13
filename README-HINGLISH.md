@@ -1,4 +1,4 @@
-# 4LE Voice Clone Live v1.1.0 — README (Hinglish)
+# 4LE Voice Clone Live v1.2.0 — README (Hinglish)
 
 **v1.1.0 naya feature — Recorded Audio Clone (bolna nahi padega):** Test me bolna nahi padega. Pehle se recording ki hui audio file upload karo, app use tumhari reference voice me badal kar de degi. Neeche "Recorded Audio Clone" wala section dekho.
 
@@ -94,6 +94,52 @@ Notes:
   hoga, aur audio kahin upload nahi hoti, sab PC par local hai.
 - Clone fail ho to `logs\converted.log` dekho.
 - Live wala hissa (START LIVE / Test) pehle jaisa hi hai, ye uske alawa hai.
+
+---
+
+## iPhone Mirroring — USB + WiFi dono (v1.2.0)
+
+App ke sabse neeche **"6. IPHONE MIRRORING (USB / WiFi)"** card hai.
+Mirroring app is pack ke andar embed nahi hai (use alag runtime/driver
+chahiye hota hai) — button PC par **installed mirroring app dhundh kar
+ek click me khol deta hai**. Na mile to app wahi bata degi aur
+**"Download / Guide kholo"** se official page khul jayega. Mirror exe
+ko app ke `mirroring\` folder me rakh do to button khud dhundh lega.
+
+### WiFi mirroring (AirPlay)
+
+1. **"📶 WiFi Mirroring Start"** dabao. PC par ZenLink / uxplay-windows /
+   AirServer jo installed hoga, khul jayega.
+2. iPhone aur PC **same WiFi** par rakho.
+3. iPhone me **Control Center → Screen Mirroring → PC ka naam**
+   (jaise `uxplay-windows`) chuno. Screen PC par aa jayegi.
+4. Firewall puche to **Allow** karo.
+
+Kuch installed na ho to free open-source **uxplay-windows** install karo
+(FDH2/UxPlay ka Windows installer): https://github.com/leapbtw/uxplay-windows/releases
+— latest release download karo, install karo, phir yahi button dabao.
+Unsigned hai isliye SmartScreen par **More info → Run anyway** aayega.
+
+### USB mirroring (cable)
+
+1. iPhone ko data cable se PC se lagao, unlock karke **Trust** dabao.
+2. **"iPhone USB check karo"** dabao — app batayegi iPhone dikha ya nahi.
+3. **"🔌 USB Mirroring Start"** dabao. Pane / iPhoneMirror / iMirror jo
+   installed hoga, khul jayega.
+
+Shartein (sach ye hai): USB mirror wale open-source app (Pane, iDesktop)
+ko **naye iOS par hi picture milti hai** aur **Developer Mode ON** chahiye
+(Settings → Privacy & Security → Developer Mode, phone restart hoga).
+Apple Devices ya iTunes installed rakho — USB driver usi se aata hai.
+Free option **Pane**: https://github.com/teyboxv1/pane-iphone-mirror-windows/releases
+
+### Sabse zaroori sach
+
+**Mirroring = sirf screen PC par aati hai.** Changed voice game me
+mirroring se nahi jayegi — wo **cable route** (Output me USB sound card,
+neeche wala section) ya **Discord/OBS route** (CABLE Input) se hi jayegi.
+OBS me mirror window ko Window Capture me lo aur **mirror audio OFF**
+rakho, warna echo aayega.
 
 ---
 
@@ -223,7 +269,8 @@ Logs hamesha `logs\` folder me milenge: `launcher.log`, `engine.log`, `test.log`
 2-RUN.bat            App kholo
 check.bat            Sab theek hai ya nahi, report
 README-HINGLISH.md   Ye file
-app\launcher.py      4LE desktop window (consent, devices, presets, Start/Test, Recorded Clone)
+app\launcher.py      4LE desktop window (consent, devices, presets, Start/Test, Recorded Clone, Mirroring)
+mirroring\           Apna mirror exe yahan rakho to button khud dhundh lega (optional)
 app\patch_autostart.py   Engine ko auto-start karne wala chhota patch
 app\download_models.py   Model files pehle se download karta hai
 app\requirements-4le.txt Python libraries ki list
@@ -238,6 +285,9 @@ venv\                Install ke baad Python environment yahan banega
 ## Credits / Licence
 
 - **Seed-VC** — Plachtaa/seed-vc, GPL-3.0. Voice conversion engine yahi hai.
+- **uxplay-windows / FDH2-UxPlay** (GPL-3.0) aur **Pane** (GPL-3.0) —
+  mirroring tools, alag se official page se install hote hain, pack me
+  bundle nahi kiye gaye.
 - **VB-CABLE** — VB-Audio ka hai, official site se alag install hota hai,
   pack me bundle nahi kiya gaya.
 - Launcher, installer aur ye pack 4LE ka apna kaam hai.

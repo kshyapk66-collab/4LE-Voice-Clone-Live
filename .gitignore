@@ -9,3 +9,6 @@ seed-vc/
 __pycache__/
 *.pyc
 settings.json
+mirroring/*
+!mirroring/.gitkeep
+venv/

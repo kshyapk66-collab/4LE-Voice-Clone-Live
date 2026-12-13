@@ -25,7 +25,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-VERSION = "v1.1.0"
+VERSION = "v1.2.0"
 
 APP_DIR = Path(__file__).resolve().parent
 ROOT_DIR = APP_DIR.parent
@@ -46,6 +46,38 @@ CONVERTED_LOG = LOG_DIR / "converted.log"
 # download na ho.
 TINY_CHECKPOINT_NAME = "DiT_uvit_tat_xlsr_ema.pth"
 TINY_CONFIG_NAME = "config_dit_mel_seed_uvit_xlsr_tiny.yml"
+MIRROR_DIR = ROOT_DIR / "mirroring"   # user yahan mirror exe rakh sakta hai
+
+# iPhone mirroring: koi reliable receiver is app ke andar embed nahi
+# hota (UxPlay ko GStreamer/Bonjour runtime chahiye, USB wale ko Apple
+# driver + Developer Mode). Isliye launcher PC par installed mirroring
+# app dhundh kar ek click me kholta hai; na mile to official download
+# guide deta hai. Sirf official/open-source, koi cracked bypass nahi.
+# WiFi priority: ZenLink (user ke PC par pehle kaam kiya tha), phir
+# uxplay-windows (FDH2/UxPlay ka Windows installer, GPL-3.0 engine),
+# phir baaki. USB priority: Pane / iPhoneMirror / iMirror type apps.
+MIRROR_APPS = {
+    "wifi": [
+        ("ZenLink", ["ZenLink.exe", "ZenLink Studio.exe"]),
+        ("uxplay-windows (AirPlay)", ["uxplay-windows.exe", "uxplay.exe"]),
+        ("AirServer", ["AirServer.exe"]),
+        ("4LE Mirror", ["4LE Mirror.exe", "4LE-Mirror.exe"]),
+        ("iPhoneMirror", ["iPhoneMirror.exe"]),
+        ("iMirror", ["iMirror.exe"]),
+    ],
+    "usb": [
+        ("Pane", ["Pane.exe"]),
+        ("iPhoneMirror", ["iPhoneMirror.exe"]),
+        ("iMirror", ["iMirror.exe"]),
+        ("iDesktop", ["iDesktop.exe"]),
+        ("IosScreenCaptureTool", ["IosScreenCaptureTool.exe"]),
+        ("4LE Mirror", ["4LE Mirror.exe", "4LE-Mirror.exe"]),
+    ],
+}
+MIRROR_DOWNLOADS = {
+    "wifi": "https://github.com/leapbtw/uxplay-windows/releases",
+    "usb": "https://github.com/teyboxv1/pane-iphone-mirror-windows/releases",
+}
 
 # Presets GTX 1660 Super 6GB ke hisaab se.
 # Seed-VC README (RTX 3060 Laptop): steps=10, cfg=0.7, prompt=3s,
@@ -146,6 +178,7 @@ class Launcher(tk.Tk):
         self.recorded_path = None        # pehle se recorded audio file
         self.recorded_duration = None    # second me, agar mil jaye
         self.clone_output_path = None    # clone hone ke baad ki file
+        self.mirror_proc = None          # khula hua mirroring app
         self.devices_by_hostapi = {}   # hostapi -> {"input": [(name, idx)], "output": [...]}
         self.sd = None
         self._load_settings()
@@ -441,6 +474,64 @@ class Launcher(tk.Tk):
             justify="left")
         self.clone_status_label.pack(anchor="w", pady=(10, 0))
         self._wrap_widgets.append(self.clone_status_label)
+
+        # --- iPhone mirroring card (USB + WiFi) ---
+        mir = self._card(body, "6.  IPHONE MIRRORING  (USB / WiFi)")
+        self._label(
+            mir,
+            "iPhone ki screen PC par lao — WiFi (AirPlay) ya USB cable se. "
+            "Button dabane par PC par installed mirroring app khul jayega; "
+            "na mile to neeche download guide aayegi.",
+            muted=True, size=9).pack(anchor="w", pady=(0, 8))
+        mrow = tk.Frame(mir, bg=CARD)
+        mrow.pack(fill="x")
+        for col in range(2):
+            mrow.columnconfigure(col, weight=1, uniform="mirror")
+        self.mirror_wifi_btn = self._button(
+            mrow, "📶  WiFi Mirroring Start", lambda: self.start_mirroring("wifi"),
+            accent=True)
+        self.mirror_wifi_btn.config(width=1, pady=11)
+        self.mirror_wifi_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.mirror_usb_btn = self._button(
+            mrow, "🔌  USB Mirroring Start", lambda: self.start_mirroring("usb"),
+            accent=True)
+        self.mirror_usb_btn.config(width=1, pady=11)
+        self.mirror_usb_btn.grid(row=0, column=1, sticky="ew")
+        crow2 = tk.Frame(mir, bg=CARD)
+        crow2.pack(fill="x", pady=(8, 0))
+        for col in range(2):
+            crow2.columnconfigure(col, weight=1, uniform="mirror2")
+        self.mirror_check_btn = self._button(
+            crow2, "iPhone USB check karo", self.check_iphone_usb)
+        self.mirror_check_btn.config(width=1)
+        self.mirror_check_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.mirror_guide_btn = self._button(
+            crow2, "Download / Guide kholo", self.open_mirror_guide)
+        self.mirror_guide_btn.config(width=1)
+        self.mirror_guide_btn.grid(row=0, column=1, sticky="ew")
+        self.mirror_status_label = tk.Label(
+            mir,
+            text="WiFi: iPhone aur PC same WiFi par rakho, phir iPhone me "
+                 "Control Center → Screen Mirroring → PC ka naam chuno.\n"
+                 "USB: cable lagao, iPhone unlock karke Trust dabao, "
+                 "Developer Mode ON rakho (Settings → Privacy & Security).",
+            bg=CARD, fg=TEXT, font=("Segoe UI", 10), wraplength=640,
+            justify="left")
+        self.mirror_status_label.pack(anchor="w", pady=(10, 0))
+        self._wrap_widgets.append(self.mirror_status_label)
+        sach = tk.Label(
+            mir,
+            text="Sach ye hai: Mirroring = sirf screen PC par aati hai. "
+                 "Changed voice game me cable se hi jayegi — upar Output me "
+                 "USB sound card chuno (iPhone cable route), ya Discord/OBS "
+                 "ke liye CABLE Input. Mirroring join karne se voice apne "
+                 "aap game me nahi jayegi.\n"
+                 "OBS tip: mirror window ko Window Capture me lo, mirror "
+                 "audio OFF rakho warna echo aayega.",
+            bg=CARD, fg="#f0883e", font=("Segoe UI", 9, "bold"),
+            wraplength=640, justify="left")
+        sach.pack(anchor="w", pady=(8, 0))
+        self._wrap_widgets.append(sach)
 
     # ---------------- devices ----------------
     def refresh_devices(self):
@@ -1070,14 +1161,197 @@ class Launcher(tk.Tk):
             self.set_clone_status(
                 f"Folder nahi khula. Khud kholo: {CONVERTED_DIR}")
 
+    # ---------------- iPhone mirroring (USB / WiFi) ----------------
+    @staticmethod
+    def _mirror_search_dirs():
+        dirs = [MIRROR_DIR, ROOT_DIR]
+        for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA",
+                    "APPDATA"):
+            base = os.environ.get(env)
+            if base:
+                dirs.append(Path(base))
+                dirs.append(Path(base) / "Programs")
+        home = Path.home()
+        dirs += [home / "Desktop", home / "Downloads", Path("C:/")]
+        return dirs
+
+    @classmethod
+    def find_mirror_app(cls, kind, search_dirs=None, which=None):
+        """Installed mirroring app dhundho. (naam, path) ya None.
+        Pehle mirroring/ folder (user khud exe rakh sakta hai), phir
+        PATH, phir Program Files / LocalAppData ke andar ek level."""
+        which = which or shutil.which
+        dirs = search_dirs if search_dirs is not None \
+            else cls._mirror_search_dirs()
+        for name, exes in MIRROR_APPS.get(kind, []):
+            for exe in exes:
+                for d in dirs:
+                    try:
+                        cand = Path(d) / exe
+                        if cand.is_file():
+                            return name, str(cand)
+                        # Ek level andar: Program Files\<App>\<exe>
+                        if Path(d).is_dir():
+                            for sub in Path(d).glob(f"*/{exe}"):
+                                if sub.is_file():
+                                    return name, str(sub)
+                    except Exception:
+                        continue
+                found = which(exe)
+                if found:
+                    return name, found
+        return None
+
+    def set_mirror_status(self, text):
+        try:
+            self.mirror_status_label.config(text=text)
+        except Exception:
+            pass
+
+    def start_mirroring(self, kind):
+        found = self.find_mirror_app(kind)
+        if not found:
+            if kind == "wifi":
+                self.set_mirror_status(
+                    "PC par koi WiFi mirroring app nahi mila.\n"
+                    "Free open-source option: uxplay-windows install karo "
+                    "('Download / Guide kholo' button se official page "
+                    "khulega), ya ZenLink/AirServer jo pehle se ho wo "
+                    "chalao. Install ke baad yahi button dabao.\n"
+                    "Phir iPhone: same WiFi → Control Center → Screen "
+                    "Mirroring → PC ka naam (uxplay-windows) chuno. "
+                    "Firewall puche to Allow karo.")
+            else:
+                self.set_mirror_status(
+                    "PC par koi USB mirroring app nahi mila.\n"
+                    "Free open-source option: Pane install karo "
+                    "('Download / Guide kholo' button se official page "
+                    "khulega). Dhyaan do: Pane/iDesktop type USB mirror "
+                    "ko naye iOS par hi picture milti hai aur Developer "
+                    "Mode ON chahiye.\n"
+                    "Cable lagao, iPhone unlock karke Trust dabao, Apple "
+                    "Devices/iTunes (USB driver ke liye) installed rakho. "
+                    "Install ke baad yahi button dabao.")
+            return
+        name, path = found
+        try:
+            kwargs = {"cwd": str(Path(path).parent)}
+            if sys.platform.startswith("win"):
+                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+            self.mirror_proc = subprocess.Popen([path], **kwargs)
+            log_line(f"mirroring start ({kind}): {name} -> {path}")
+            if kind == "wifi":
+                self.set_mirror_status(
+                    f"{name} khul gaya ✅  Ab iPhone me: same WiFi rakho → "
+                    "Control Center → Screen Mirroring → PC ka naam chuno. "
+                    "Screen PC par aa jayegi.\n"
+                    "Voice ke liye upar Output me USB sound card (cable "
+                    "route) ya CABLE Input (Discord/OBS) chuna rakho.")
+            else:
+                self.set_mirror_status(
+                    f"{name} khul gaya ✅  iPhone cable se lagao, unlock "
+                    "karke Trust dabao. Screen usi app ki window me "
+                    "aayegi.\n"
+                    "Voice ke liye upar Output me USB sound card (cable "
+                    "route) ya CABLE Input (Discord/OBS) chuna rakho.")
+        except Exception:
+            log_line("mirroring launch fail:\n" + traceback.format_exc())
+            self.set_mirror_status(
+                f"{name} khul nahi paya ({path}). Use khud double-click "
+                "karke chalao, ya 'Download / Guide kholo' se dobara "
+                "install karo.")
+
+    def check_iphone_usb(self):
+        self.set_mirror_status("iPhone USB check ho raha hai...")
+        threading.Thread(target=self._check_iphone_usb_worker,
+                         daemon=True).start()
+
+    def _check_iphone_usb_worker(self):
+        msg = self.detect_iphone_usb()
+        self._ui(lambda: self.set_mirror_status(msg))
+
+    @staticmethod
+    def detect_iphone_usb(runner=None):
+        """USB par iPhone dikh raha hai ya nahi — Hinglish jawab.
+        pymobiledevice3 ho to usbmux list, warna Apple Mobile Device
+        Service ki haalat. Kuch bhi pakka na mile to jhooth nahi."""
+        runner = runner or subprocess.run
+        if not sys.platform.startswith("win"):
+            return ("USB check sirf Windows PC par hoga. Cable lagakar "
+                    "wahan 'iPhone USB check karo' dabao.")
+        # 1) pymobiledevice3 (venv me ho to sabse pakka jawab)
+        for py in (str(VENV_PYTHON), sys.executable):
+            try:
+                r = runner([py, "-m", "pymobiledevice3", "usbmux", "list"],
+                           capture_output=True, text=True, timeout=20)
+                out = (r.stdout or "") + (r.stderr or "")
+                if "Identifier" in out or "SerialNumber" in out:
+                    return ("iPhone USB par mil gaya ✅  Ab 'USB Mirroring "
+                            "Start' dabao. Trust/Developer Mode manga to "
+                            "iPhone par allow kar dena.")
+                if r.returncode == 0 and out.strip() in ("[]", ""):
+                    return ("iPhone USB par nahi dikha. Cable badal kar "
+                            "dekho (data cable ho), iPhone unlock rakho, "
+                            "Trust dabao, aur Apple Devices/iTunes "
+                            "installed rakho (USB driver usi se aata hai).")
+            except Exception:
+                continue
+        # 2) Apple Mobile Device Service chal rahi hai ya nahi
+        try:
+            r = runner(["sc", "query", "Apple Mobile Device Service"],
+                       capture_output=True, text=True, timeout=15)
+            out = (r.stdout or "") + (r.stderr or "")
+            if "RUNNING" in out:
+                return ("Apple USB driver service chal rahi hai, lekin "
+                        "iPhone pakka confirm nahi hua. Cable lagao, "
+                        "iPhone unlock karke Trust dabao, phir 'USB "
+                        "Mirroring Start' dabao.")
+            return ("Apple Mobile Device Service nahi mili/chal nahi "
+                    "rahi. Pehle Apple Devices ya iTunes official site "
+                    "se install karo (USB driver usi se aata hai), phir "
+                    "cable lagakar dobara check karo.")
+        except Exception:
+            return ("USB check nahi ho paya. Cable lagao, iPhone unlock "
+                    "karke Trust dabao, phir 'USB Mirroring Start' dabao.")
+
+    def open_mirror_guide(self):
+        # Dono official download page kholo — WiFi aur USB.
+        try:
+            import webbrowser
+            webbrowser.open(MIRROR_DOWNLOADS["wifi"])
+            webbrowser.open(MIRROR_DOWNLOADS["usb"])
+            self.set_mirror_status(
+                "Browser me do official page khul gaye hain:\n"
+                "• WiFi ke liye uxplay-windows (free, open-source) — "
+                "latest release download karke install karo, Firewall "
+                "puche to Allow karo.\n"
+                "• USB ke liye Pane (free, open-source) — Pane.exe "
+                "download karo. Naye iOS + Developer Mode chahiye.\n"
+                "Install ke baad wapas yahi aakar WiFi/USB button dabao. "
+                "Ya mirror exe ko app ke 'mirroring' folder me rakh do, "
+                "button khud dhundh lega.")
+        except Exception:
+            log_line("mirror guide fail:\n" + traceback.format_exc())
+            self.set_mirror_status(
+                "Guide page nahi khula. Browser me khud kholo:\n"
+                + MIRROR_DOWNLOADS["wifi"] + "\n"
+                + MIRROR_DOWNLOADS["usb"])
+
     # ---------------- about / close ----------------
     def show_about(self):
         messagebox.showinfo(
             "About / Credits",
             f"4LE Voice Clone Live {VERSION}\n\n"
-            "Naya v1.1.0: Recorded Audio Clone — pehle se recorded audio "
+            "Naya v1.2.0: iPhone Mirroring (USB + WiFi) card — installed "
+            "mirroring app ek click me khulta hai, na mile to official "
+            "download guide milti hai. Mirroring sirf screen laata hai; "
+            "changed voice game me cable/virtual mic se hi jayegi.\n"
+            "v1.1.0: Recorded Audio Clone — pehle se recorded audio "
             "upload karo, bina bole wo tumhari reference voice me badal "
             "jayegi (converted_audio folder me save hogi).\n\n"
+            "Mirroring tools (alag se install hote hain, is app me "
+            "embed nahi hain): uxplay-windows / FDH2-UxPlay (GPL-3.0), "
+            "Pane (GPL-3.0). Unka credit unhi ka hai.\n\n"
             "Launcher aur pack: 4LE (hamara apna code).\n\n"
             "Voice conversion engine: Seed-VC\n"
             "Repo: github.com/Plachtaa/seed-vc\n"

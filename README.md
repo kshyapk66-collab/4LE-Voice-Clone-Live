@@ -7,7 +7,8 @@ Recorded audio clone + live voice changer for BGMI gaming (PC + iPhone screen mi
 ## Kya karta hai
 
 1. **Recorded Audio Clone (bolna nahi padega)** — pehle se recorded MP3/WAV upload karo, wo loaded reference voice me badal jayegi. Play karke suno, file `converted_audio/` me save hogi.
-2. **Live Voice** — PC mic se bolo, changed voice game/Discord/OBS me jayegi (USB sound card + cable route iPhone ke liye, ya VB-CABLE Discord/OBS ke liye).
+2. **iPhone Mirroring (USB + WiFi)** — card 6 se installed mirroring app (ZenLink/uxplay-windows WiFi ke liye, Pane/iMirror USB ke liye) ek click me khulta hai; na mile to official download guide milti hai. Mirroring sirf screen laata hai, changed voice cable/virtual mic se hi game me jayegi.
+3. **Live Voice** — PC mic se bolo, changed voice game/Discord/OBS me jayegi (USB sound card + cable route iPhone ke liye, ya VB-CABLE Discord/OBS ke liye).
 
 ## Setup (Windows)
 
@@ -22,4 +23,5 @@ Poori guide: [README-HINGLISH.md](README-HINGLISH.md)
 ## Engine credit
 
 Voice conversion engine: [Seed-VC](https://github.com/Plachtaa/seed-vc) (GPL-3.0).
+Mirroring tools alag se install hote hain: [uxplay-windows](https://github.com/leapbtw/uxplay-windows) / FDH2-UxPlay (GPL-3.0), [Pane](https://github.com/teyboxv1/pane-iphone-mirror-windows) (GPL-3.0).
 Sab kuch local PC par chalta hai, voice kahin upload nahi hoti.
