@@ -30,13 +30,28 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-VERSION = "v2.0.0"
+VERSION = "v2.0.1"
 
-APP_DIR = Path(__file__).resolve().parent
-ROOT_DIR = APP_DIR.parent
+# ---- Exe (PyInstaller) support ----
+# Exe onefile hai: double-click par khulta hai. Exe jis folder me
+# rakha hai wahi ROOT hai — purane app folder me rakho to wahi ka
+# venv/seed-vc/reference use hoga, naye khaali folder me rakho to
+# support files (bat/scripts/README) exe ke andar se nikal aayengi
+# aur pehle run par setup (1-INSTALL) chalane ko puchega.
+# User ki voice exe ke andar kabhi nahi hoti (privacy).
+FROZEN = bool(getattr(sys, "frozen", False))
+if FROZEN:
+    ROOT_DIR = Path(sys.executable).resolve().parent
+    APP_DIR = ROOT_DIR / "app"
+else:
+    APP_DIR = Path(__file__).resolve().parent
+    ROOT_DIR = APP_DIR.parent
 SEEDVC_DIR = ROOT_DIR / "seed-vc"
-VENV_PYTHON = ROOT_DIR / "venv" / "Scripts" / "python.exe"
-if not VENV_PYTHON.exists():  # Linux par syntax/test ke liye fallback
+if sys.platform.startswith("win"):
+    # Exe pehle run par venv bana hi nahi hoga — path phir bhi yahi
+    # rakho, setup ke baad yahi file banegi.
+    VENV_PYTHON = ROOT_DIR / "venv" / "Scripts" / "python.exe"
+else:  # Linux par syntax/test ke liye fallback
     VENV_PYTHON = ROOT_DIR / "venv" / "bin" / "python"
 DEFAULT_REFERENCE = ROOT_DIR / "reference" / "my_voice.wav"
 SETTINGS_FILE = APP_DIR / "settings.json"
@@ -192,6 +207,53 @@ BTN = "#21262d"
 BTN_ACTIVE = "#2d333b"
 
 
+# Exe ke andar band support files. Pehle run par ROOT me nikalti
+# hain taaki 1-INSTALL.bat chal sake. Settings/reference/audio
+# kabhi overwrite nahi hote — wo is list me hain hi nahi.
+SUPPORT_FILES = [
+    "1-INSTALL.bat", "2-RUN.bat", "check.bat",
+    "3-OPTIONAL-COMPONENTS.bat", "README-HINGLISH.md", "CREDITS.md",
+    "app/download_models.py", "app/patch_autostart.py",
+    "app/requirements-4le.txt",
+    "modules/voice/README.md", "modules/mirroring/README.md",
+    "modules/obs/README.md", "modules/clean/README.md",
+    "modules/virtual-audio/README.md",
+]
+SUPPORT_DIRS = ["app", "reference", "logs", "converted_audio",
+                "test_output", "mirroring", "modules/voice",
+                "modules/mirroring", "modules/obs", "modules/clean",
+                "modules/virtual-audio"]
+
+
+def ensure_support_files():
+    """Exe mode me support files ROOT me nikalo (update bhi karo).
+    Normal (python) mode me kuch nahi — files pehle se wahi hain."""
+    for d in SUPPORT_DIRS:
+        try:
+            (ROOT_DIR / d).mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+    if not FROZEN:
+        return
+    base = Path(getattr(sys, "_MEIPASS", "")) / "support"
+    if not base.is_dir():
+        return
+    for rel in SUPPORT_FILES:
+        src = base / rel
+        dst = ROOT_DIR / rel
+        try:
+            if src.is_file():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dst)
+        except Exception:
+            pass
+
+
+def engine_ready():
+    return (SEEDVC_DIR / "real-time-gui.py").exists() \
+        and VENV_PYTHON.exists()
+
+
 def log_line(msg):
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -232,11 +294,65 @@ class Launcher(tk.Tk):
         self.obs_ok = None               # None=check nahi, True/False
         self.devices_by_hostapi = {}   # hostapi -> {"input": [(name, idx)], "output": [...]}
         self.sd = None
+        ensure_support_files()
         self._load_settings()
         self._build_ui()
         self.refresh_devices()
         self._refresh_state()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        if FROZEN and not engine_ready():
+            # Pehla run: engine abhi install nahi hai. Window khulne
+            # ke baad setup chalane ko pucho (5-7 GB download hai,
+            # bina puche shuru nahi karna).
+            self.after(700, self._first_run_setup_prompt)
+
+    def _first_run_setup_prompt(self):
+        if messagebox.askyesno(
+                "4LE Voice Clone Live — pehla setup",
+                "Ye pehla run hai. Voice engine abhi install nahi hai.\n\n"
+                "Setup chalau? Pehli baar lagbhag 5-7 GB download hoga "
+                "(Python, PyTorch, Seed-VC engine, voice model) aur "
+                "time lagega. Ek kaali window khulegi jisme progress "
+                "dikhega — use band mat karna.\n\n"
+                "Setup ke baad app band karke dobara kholna. "
+                "Tumhari voice kahin upload nahi hogi, sab isi PC par "
+                "rahega."):
+            self.run_setup()
+        else:
+            self.set_status(
+                "Setup abhi nahi chalaya. Jab ready ho, neeche "
+                "'Setup / Install chalao' button dabao.")
+
+    def run_setup(self):
+        ensure_support_files()
+        bat = ROOT_DIR / "1-INSTALL.bat"
+        if not bat.exists():
+            messagebox.showwarning(
+                "Setup nahi mila",
+                "1-INSTALL.bat nahi mili. Exe ko ek naye khaali folder "
+                "me rakh kar dobara kholo, support files khud nikal "
+                "aayengi.")
+            return
+        if not sys.platform.startswith("win"):
+            messagebox.showinfo(
+                "Setup", "Setup sirf Windows par chalta hai "
+                "(1-INSTALL.bat).")
+            return
+        try:
+            # Alag console window me chalao taaki progress dikhe.
+            subprocess.Popen(
+                ["cmd", "/c", "start", "", str(bat)],
+                cwd=str(ROOT_DIR))
+            log_line("setup (1-INSTALL.bat) chalaya gaya")
+            self.set_status(
+                "Setup chal raha hai — kaali window me progress dekho, "
+                "band mat karna. Ho jaye to app band karke dobara kholo.")
+        except Exception:
+            log_line("setup chalana fail:\n" + traceback.format_exc())
+            messagebox.showerror(
+                "Setup nahi chala",
+                "Setup window nahi khuli. Folder me 1-INSTALL.bat "
+                "par khud double-click karo.")
 
     # ---------------- settings ----------------
     def _load_settings(self):
@@ -386,6 +502,10 @@ class Launcher(tk.Tk):
                  text=f"{VERSION}  •  Engine: Seed-VC (GPL-3.0)  •  Sab local PC par",
                  bg=BG, fg=MUTED, font=("Segoe UI", 9)).pack(side="left")
         tk.Button(footer, text="About / Credits", command=self.show_about,
+                  bg=BG, fg=ACCENT, relief="flat", bd=0, padx=4,
+                  font=("Segoe UI", 9, "bold"), cursor="hand2").pack(side="right")
+        tk.Button(footer, text="Setup / Install chalao",
+                  command=self.run_setup,
                   bg=BG, fg=ACCENT, relief="flat", bd=0, padx=4,
                   font=("Segoe UI", 9, "bold"), cursor="hand2").pack(side="right")
 
@@ -1860,8 +1980,8 @@ class Launcher(tk.Tk):
             self.input_combo["values"] = []
             self.output_combo["values"] = []
             self.device_hint.config(
-                text="Audio devices nahi mile. Pehle 1-INSTALL.bat chalao, "
-                     "phir app dobara kholo.")
+                text="Audio devices nahi mile. Neeche 'Setup / Install chalao' "
+                     "dabao, setup ke baad app dobara kholo.")
             return
         # Auto-default me WDM-KS kabhi mat chuno: us par device naam /
         # sample-rate ki dikkat aa sakti hai. Saved settings me WDM-KS
@@ -2013,9 +2133,12 @@ class Launcher(tk.Tk):
                     "engine use nahi utha payega. File ko C:\\4LE-Voice jaisi "
                     "simple jagah par rakho.")
         if not (SEEDVC_DIR / "real-time-gui.py").exists():
-            return "Engine install nahi hai. Pehle 1-INSTALL.bat chalao."
+            return ("Engine install nahi hai. Neeche 'Setup / Install "
+                    "chalao' button dabao (ya 1-INSTALL.bat chalao), "
+                    "setup ke baad app dobara kholo.")
         if not VENV_PYTHON.exists():
-            return "Python environment nahi mila. Pehle 1-INSTALL.bat chalao."
+            return ("Python environment nahi mila. Neeche 'Setup / Install "
+                    "chalao' button dabao, setup ke baad app dobara kholo.")
         if not self.input_var.get() or not self.output_var.get():
             return "Mic aur output dono chuno. Devices refresh karke dekho."
         if self.input_var.get() == self.output_var.get():
@@ -2147,7 +2270,8 @@ class Launcher(tk.Tk):
         if self.sd is None:
             messagebox.showwarning(
                 "Test nahi ho paya",
-                "Audio library nahi mili. Pehle 1-INSTALL.bat chalao.")
+                "Audio library nahi mili. Neeche 'Setup / Install "
+                "chalao' dabao, setup ke baad app dobara kholo.")
             return
         self._save_settings()
         self.busy = True
@@ -2344,9 +2468,12 @@ class Launcher(tk.Tk):
             return ("Reference voice file nahi mili. Upar 'Voice badlo' "
                     "se apni voice dobara chuno.")
         if not (SEEDVC_DIR / "inference.py").exists():
-            return "Engine install nahi hai. Pehle 1-INSTALL.bat chalao."
+            return ("Engine install nahi hai. Neeche 'Setup / Install "
+                    "chalao' button dabao (ya 1-INSTALL.bat chalao), "
+                    "setup ke baad app dobara kholo.")
         if not VENV_PYTHON.exists():
-            return "Python environment nahi mila. Pehle 1-INSTALL.bat chalao."
+            return ("Python environment nahi mila. Neeche 'Setup / Install "
+                    "chalao' button dabao, setup ke baad app dobara kholo.")
         return None
 
     def clone_recorded_audio(self):
@@ -2646,7 +2773,10 @@ class Launcher(tk.Tk):
         messagebox.showinfo(
             "About / Credits",
             f"4LE Voice Clone Live {VERSION} Next Level\n\n"
-            "Naya v2.0.0: Sabse upar AI VOICE CHANGE flow (audio do -> "
+            "v2.0.1: Windows exe build — double-click par app khulti "
+            "hai, pehle run par setup khud puchega. Voice exe ke "
+            "andar nahi hoti, apni voice app me upload karo.\n"
+            "v2.0.0: Sabse upar AI VOICE CHANGE flow (audio do -> "
             "clone ready -> mic se bolo -> samne wala wahi voice sune), "
             "Natural Voice mode + reference quality check (AI jaisi "
             "voice na lage), Dashboard, ONE CLICK STREAM SETUP, "

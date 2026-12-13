@@ -1,4 +1,4 @@
-# 4LE Voice Clone Live v2.0.0 Next Level — README (Hinglish)
+# 4LE Voice Clone Live v2.0.1 Next Level — README (Hinglish)
 
 **v2.0.0 Next Level:** Sab kaam ke best open-source engine ek hi
 software me module bankar jude hain — Dashboard, ONE CLICK STREAM
@@ -21,6 +21,38 @@ Tumhari voice kahin upload nahi hoti — sab conversion tumhare PC par local hot
 **Sirf apni voice ya permission wali voice use karo.** Kisi famous bande ya
 kisi aur ki voice bina permission clone karna galat hai, app me consent tick
 isiliye rakha hai.
+
+---
+
+## Windows exe (sabse aasan tareeka) — v2.0.1
+
+1. GitHub Release se **`4LE-Voice-Clone-Live.exe`** download karo.
+2. Exe ko ek simple folder me rakho, jaise `C:\4LE-Voice-Clone-Live`
+   (path me Hindi/special characters mat rakho). Agar tumhare paas
+   purana app folder pehle se hai (jisme install ho chuka hai), to
+   exe ko **usi folder me** rakh do — wahi ka engine aur tumhari
+   voice use hogi, dobara setup nahi lagega.
+3. Exe par **double-click** karo — desktop window khulegi (browser nahi).
+   Pehli baar support files (1-INSTALL.bat wagera) exe ke andar se
+   usi folder me khud nikal aayengi.
+4. Agar engine install nahi hai to app pehle run par puchega:
+   **"Setup chalau?"** — Haan dabao. Ek kaali window me setup chalega,
+   pehli baar lagbhag **5-7 GB download** hoga (Python, PyTorch CUDA,
+   Seed-VC engine, voice model), time lagega, window band mat karo.
+   Setup ke baad app band karke dobara kholo. Baad me kabhi setup
+   dobara chalana ho to app ke neeche **"Setup / Install chalao"**
+   button hai.
+5. **Voice exe ke andar nahi hoti** (privacy ke liye). Apni 15-30
+   second ki saaf recording app me **VOICE BADLO** button se upload
+   karo, ya purane folder wali `reference\my_voice.wav` wahi rakhi
+   rehne do. Voice kahin upload nahi hoti, sab isi PC par rehta hai.
+6. Exe unsigned hai, isliye Windows SmartScreen "Windows protected
+   your PC" dikha sakta hai — **More info → Run anyway** dabao.
+   Ye isliye hota hai kyunki exe par paid code-signing certificate
+   nahi hai.
+
+Neeche wala zip/bat wala tareeka bhi pehle jaisa hi chalta hai —
+exe usi ka aasan roop hai, engine aur settings dono me ek hi hain.
 
 ---
 

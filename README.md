@@ -1,4 +1,4 @@
-# 4LE Voice Clone Live v2.0.0 Next Level
+# 4LE Voice Clone Live v2.0.1 Next Level
 
 Ek hi software: recorded audio clone + real time voice changer + iPhone mirroring (USB/WiFi) + OBS vertical live setup, BGMI gaming ke liye (PC + iPhone 14 Pro Max).
 
@@ -29,7 +29,23 @@ Har kaam ka best open-source engine alag module me joda hai (`modules/` folder).
 | Virtual mic | [VB-CABLE](https://vb-audio.com/Cable/) | Freeware |
 | Clean voice | [RNNoise](https://github.com/xiph/rnnoise) / [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) | BSD / MIT-Apache-2.0 |
 
-## Setup (Windows)
+## Windows exe (sabse aasan) — v2.0.1
+
+GitHub **Release** se `4LE-Voice-Clone-Live.exe` download karo, simple
+folder me rakho (jaise `C:\4LE-Voice-Clone-Live`; purana app folder hai
+to exe usi me rakho — wahi ka engine/voice chalegi), double-click karo.
+Engine install na ho to app pehle run par setup chalane ko puchegi
+(pehli baar 5-7 GB download: Python, PyTorch CUDA, Seed-VC, model).
+**Voice exe ke andar nahi hoti** (privacy) — apni voice app me VOICE
+BADLO se upload karo. SmartScreen aaye to More info → Run anyway
+(exe unsigned hai).
+
+Exe GitHub Actions par PyInstaller se banta hai
+(`.github/workflows/build-windows.yml`, windows-latest, Python 3.11,
+onefile windowed). Exe sirf launcher hai; engine pehle run ke setup
+se aata hai, isliye exe chhota rehta hai.
+
+## Setup (Windows, zip/bat tareeka)
 
 1. Apni 15–30 second ki saaf voice recording `reference/my_voice.wav` naam se rakho. (Voice file repo me nahi rakhi jati — privacy ke liye `.gitignore` me hai.)
 2. `1-INSTALL.bat` chalao (pehli baar 5–7GB download: Python, PyTorch CUDA, Seed-VC, model).
