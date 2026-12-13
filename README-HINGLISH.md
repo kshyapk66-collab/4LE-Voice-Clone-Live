@@ -1,0 +1,243 @@
+# 4LE Voice Clone Live v1.1.0 — README (Hinglish)
+
+**v1.1.0 naya feature — Recorded Audio Clone (bolna nahi padega):** Test me bolna nahi padega. Pehle se recording ki hui audio file upload karo, app use tumhari reference voice me badal kar de degi. Neeche "Recorded Audio Clone" wala section dekho.
+
+**v1.0.1 fix:** Windows display scaling par window ke right side se Same Style / STOP / Test button kat rahe the — ab preset aur START/STOP barabar grid me fit hote hain, window screen ke hisaab se size leti hai aur content scrollable hai. Device type ka auto-default ab WDM-KS nahi hota (MME pehle). Output speaker par ho to app warning dikhata hai ki voice game me nahi jayegi.
+
+Tum PC ke mic se bologe, awaaz tumhari apni voice ke **same tune / same style**
+me badal kar live game (BGMI) me jayegi. iPhone 14 Pro Max par game chalega,
+PC par WiFi se screen mirroring + OBS chalega, headphone PC se connected rahega.
+
+**Engine:** Seed-VC tiny realtime model
+([github.com/Plachtaa/seed-vc](https://github.com/Plachtaa/seed-vc), **GPL-3.0**).
+Launcher aur pack 4LE ka apna code hai, engine ka credit chhupaya nahi gaya hai.
+Tumhari voice kahin upload nahi hoti — sab conversion tumhare PC par local hota hai.
+
+**Sirf apni voice ya permission wali voice use karo.** Kisi famous bande ya
+kisi aur ki voice bina permission clone karna galat hai, app me consent tick
+isiliye rakha hai.
+
+---
+
+## Step order (isi order me karo)
+
+### Step 1 — Install
+
+1. Zip ko simple jagah par nikalo, jaise `C:\4LE-Voice-Clone-Live`
+   (path me Hindi/special characters mat rakho, engine ruk sakta hai).
+2. **`1-INSTALL.bat`** chalao. Ye karega:
+   - Python 3.11 check/install (winget se)
+   - Git check/install
+   - `venv` environment banayega
+   - PyTorch CUDA (cu121 — GTX 1660 Super ke liye sahi build) install karega
+   - Seed-VC engine download karega (pinned commit) + auto-start patch lagayega
+   - Baaki libraries + voice model files download karega
+   - Pehli baar total download lagbhag **5–7 GB** hai, time lagega. Window band mat karo.
+3. Install ke baad **`check.bat`** chalao — GPU, CUDA, model, reference voice
+   aur audio devices sab OK dikhna chahiye.
+
+### Step 2 — VB-CABLE (sirf Discord/OBS route ke liye)
+
+Official site se download karo: **https://vb-audio.com/Cable/**
+Install karke PC restart karo. Uske baad Windows me do naye device dikhenge:
+
+- **CABLE Input** — yahan changed voice bhejni hai (app ke Output me ye chuno)
+- **CABLE Output** — Discord/OBS me mic ki jagah ye chuno
+
+iPhone cable route ke liye VB-CABLE zaroori nahi hai.
+
+### Step 3 — App chalao
+
+1. **`2-RUN.bat`** chalao. Desktop window khulegi (browser nahi).
+2. **Voice** pehle se loaded hai (`reference\my_voice.wav` — tumhari voice).
+   Nayi voice chahiye to "Voice badlo" se 15–30 second ki saaf audio upload karo.
+3. **Consent tick** karo: *"Ye meri apni voice hai ya jiski hai uski permission hai"*.
+   Bina tick Start nahi hoga. Har baar app khulne par tick karna padega.
+4. **Mic** chuno (jisse bologe) aur **Output** chuno (jahan changed voice jayegi):
+   - iPhone route: dusra **USB sound card**
+   - Discord/OBS route: **CABLE Input**
+5. **Preset** chuno:
+   - **Fast** — kam delay, callout fast jayega
+   - **Balanced** — default, style + delay dono theek
+   - **Same Style** — same tune/style sabse zyada, par delay zyada
+6. Pehle **Test karo** button dabao — 5 second bolo, changed voice sunai degi
+   aur `test_output\test_changed_voice.wav` me save hogi.
+   (Pehli baar test me ek extra model download hoga, time lagega.)
+7. Sab sahi lage to **START LIVE** dabao. Model load hone me pehli baar
+   1–2 minute lag sakta hai. Engine ki apni window bhi khulegi — wahi asal
+   conversion chal raha hai, use band mat karo. Band karne ke liye app me
+   **STOP** dabao.
+
+---
+
+## Recorded Audio Clone (v1.1.0 — bolna nahi padega)
+
+Live/Test me mic par bolna padta hai. Agar tumhare paas pehle se recording
+ki hui audio hai, to use seedha clone kar sakte ho:
+
+1. App kholo (`2-RUN.bat`), upar **consent tick** karo.
+2. Neeche **"5. RECORDED AUDIO CLONE"** card me
+   **"Recorded audio chuno (MP3/WAV)"** dabao aur apni recorded file chuno
+   (MP3, WAV, M4A, OGG, FLAC chalegi). File ka naam aur time dikh jayega.
+3. **CLONE KARO** dabao. Audio tumhari upar loaded reference voice
+   (`my_voice`) me badal jayegi. GPU par kuch second lagega, pehli baar
+   model load me thoda time lagega. Window band mat karo.
+4. Clone ready hote hi **"Clone suno (Play)"** dabakar sun lo.
+   File `converted_audio\clone_<tumhari-file-ka-naam>.wav` me save hogi.
+   **"Folder kholo"** se wo folder khul jayega.
+
+Notes:
+
+- **1 minute tak ki audio sabse best hai.** 60 second se lambi audio par
+  app warning degi aur time zyada lagega.
+- Wahi model use hota hai jo live me chalta hai — **dobara download nahi**
+  hoga, aur audio kahin upload nahi hoti, sab PC par local hai.
+- Clone fail ho to `logs\converted.log` dekho.
+- Live wala hissa (START LIVE / Test) pehle jaisa hi hai, ye uske alawa hai.
+
+---
+
+## iPhone 14 Pro Max cable route (Lightning) — exact wiring
+
+WiFi mirroring sirf **screen** PC par laati hai. Changed voice ko cable se
+wapas iPhone ke mic me bhejna padega, aur game ki awaaz bhi cable se PC
+headphone tak laani padegi. Neeche wala **full-loop** tareeka sabse pakka hai.
+
+### Kya-kya lagega (prices sirf estimate hain, seller par badalte hain)
+
+| Cheez | Note | Estimate |
+|---|---|---|
+| Apple original Lightning to 3.5mm adapter | Sabse pakka option. Ya **UGREEN MFi 30756** (CTIA mic support wala) | ₹800–1,200 ke aas-paas |
+| TRRS splitter, **UGREEN 30620 type** | 1 TRRS male → headphone female + mic female. "Headphone + mic" wala hi lena, sirf 2-headphone wala nahi chalega | ₹300–500 |
+| Dusra USB sound card (PC ke liye) | Changed voice ka output isi se iPhone ko jayega | ₹300–600 |
+| 3.5mm aux cable male-to-male | Game sound iPhone se PC tak laane ke liye | ₹150–300 |
+| Ground-loop isolator / attenuator | PC ka output iPhone mic ke liye strong hota hai, ye awaaz ko sahi level par rakhta hai aur buzz hatata hai | ₹300–600 |
+
+**Charging bhi chahiye to:** Belkin 3.5mm Audio + Charge RockStar (**F8J212**,
+mic support, iPhone 14 Pro Max compatible) le sakte ho — ek saath charge +
+audio chalega. Ya MagSafe wireless charging saath me rakho, Lightning port
+audio ke liye free rahega.
+
+### Wiring (full loop)
+
+```
+iPhone 14 Pro Max
+   │
+Lightning to 3.5mm adapter
+   │
+TRRS splitter (UGREEN 30620 type)
+   ├── MIC socket ◄── attenuator/isolator ◄── USB sound card (PC)
+   │                                          ▲
+   │                              App ka Output = ye USB sound card
+   │                              (changed voice yahan se iPhone mic me jati hai)
+   │
+   └── HEADPHONE socket ── aux cable ──► PC line-in
+                                          (ya dusre USB sound card ka mic-in)
+                                          │
+                              Windows "Listen to this device" / OBS monitor
+                                          │
+                              PC headphone me game + teammate ki awaaz
+```
+
+Step by step:
+
+1. iPhone me Lightning adapter lagao, usme TRRS splitter lagao.
+2. Splitter ke **MIC** socket me attenuator/isolator lagao, uske dusre sire ko
+   PC ke dusre **USB sound card** ke headphone/output jack se jodo.
+3. App me **Output = wahi USB sound card** chuno.
+4. Splitter ke **HEADPHONE** socket se aux cable PC ke **line-in** me lagao
+   (line-in na ho to dusre USB sound card ke mic-in me).
+5. Windows Sound settings me us line-in/mic-in par
+   **"Listen to this device"** on karo aur playback device apna PC headphone
+   rakho. Ya OBS me usi input ko monitor karo. Isse game + teammate ki awaaz
+   PC headphone me sunegi.
+6. BGMI me mic on karo aur bolo — teammate ko changed voice sunegi.
+
+### Zaroori notes
+
+- **Adapter lagate hi iPhone ki game sound adapter ki taraf ja sakti hai**,
+  isiliye upar wala loop cable rakha hai — game sound aux cable se PC
+  headphone me wapas aayegi. Ek baar Control Center me audio destination
+  bhi check kar lena, kabhi-kabhi wahan se bhi route badal sakte ho.
+- **WiFi mirror sirf screen/OBS ke liye rakho. Mirror ka audio OBS me band
+  rakho**, warna game sound do baar aayegi aur echo hoga.
+- PC ka output volume **kam se shuru karo** (20–30%). Mic input bahut
+  sensitive hota hai — zyada volume par awaaz phategi. Attenuator ke baad
+  bhi volume dheere-dheere badha kar test karo.
+- Mic aur Output **ek hi device mat chuno**, warna echo aayega. App is par
+  warning bhi degi.
+
+## Discord / OBS route (bina cable ke)
+
+Agar teammates Discord par hain, to cable ki zaroorat nahi:
+
+1. App me Output = **CABLE Input** chuno, START LIVE karo.
+2. Discord me mic = **CABLE Output** chuno. Game ka mic band rakho.
+3. OBS live me bhi mic source = **CABLE Output** rakho, tumhari changed
+   voice stream par jayegi. Apni asli voice wala mic OBS me mat rakho,
+   warna dono awaazein jayengi.
+
+---
+
+## Delay ki sachai
+
+Seed-VC ka official test RTX 3060 Laptop par ~430 ms delay aaya tha.
+Tumhari **GTX 1660 Super** usse slow hai, isliye estimate:
+
+- **Fast preset:** ~550–750 ms
+- **Balanced preset:** ~750–950 ms
+- **Same Style preset:** ~1000–1300 ms
+
+OBS + WiFi mirroring saath chale to delay thoda aur badh sakta hai.
+Matlab callout aadhe se ek second late jayega — ye is technology ki
+asaliyat hai, zero-delay ka dawa jhooth hoga. Match me **Fast ya Balanced**
+rakho, **Same Style** recording/test ke liye best hai.
+
+Pehli baar engine khulne par VAD model bhi apne aap download hoga
+(internet chahiye hoga, ek hi baar).
+
+---
+
+## Aam problems aur ilaaj
+
+| Problem | Wajah / ilaaj |
+|---|---|
+| Awaaz phat rahi hai / bahut tez hai | PC output volume kam karo (20–30% se shuru), attenuator laga hai ya nahi check karo |
+| Buzz / bhoon-bhoon awaaz | Ground-loop isolator lagao, USB sound card dusre USB port me try karo |
+| Echo aa raha hai | Mic aur Output ek hi device hai, ya mirror audio OBS me on hai — mirror audio band karo, output alag device rakho |
+| Delay bahut zyada hai | **Fast** preset chuno, OBS/mirror ka load kam karo, dusre GPU wale apps band karo |
+| Awaaz atak-atak kar aati hai | Preset ka block time inference se kam pad raha hai — Balanced/Same Style chuno, ya Fast me steps kam hain phir bhi atke to GPU par aur load kam karo |
+| Engine window khula par live nahi hua | Engine window me **"Start Voice Conversion"** button khud dabao (auto-start patch na laga ho to aisa hota hai, `check.bat` batayega) |
+| Devices list me nahi dikh rahe | "Devices refresh karo" dabao, Device type badal kar dekho (MME sabse compatible hai), VB-CABLE ke baad PC restart karo |
+| Test fail ho gaya | `logs\test.log` dekho. Pehli baar model download hota hai — internet on rakho |
+| App hi nahi khul rahi | `logs\launcher.log` dekho, `check.bat` chalao, phir `1-INSTALL.bat` dobara chalao |
+
+Logs hamesha `logs\` folder me milenge: `launcher.log`, `engine.log`, `test.log`.
+
+---
+
+## Pack ke andar kya hai
+
+```
+1-INSTALL.bat        Pehle ye chalao (sab install + model download)
+2-RUN.bat            App kholo
+check.bat            Sab theek hai ya nahi, report
+README-HINGLISH.md   Ye file
+app\launcher.py      4LE desktop window (consent, devices, presets, Start/Test, Recorded Clone)
+app\patch_autostart.py   Engine ko auto-start karne wala chhota patch
+app\download_models.py   Model files pehle se download karta hai
+app\requirements-4le.txt Python libraries ki list
+reference\my_voice.wav   Tumhari voice (reference)
+logs\                Error/log files yahan aayengi
+test_output\         Test recording yahan save hogi
+converted_audio\     Recorded Audio Clone ki files yahan save hongi (clone_*.wav)
+seed-vc\             Install ke baad engine yahan aayega (GPL-3.0)
+venv\                Install ke baad Python environment yahan banega
+```
+
+## Credits / Licence
+
+- **Seed-VC** — Plachtaa/seed-vc, GPL-3.0. Voice conversion engine yahi hai.
+- **VB-CABLE** — VB-Audio ka hai, official site se alag install hota hai,
+  pack me bundle nahi kiya gaya.
+- Launcher, installer aur ye pack 4LE ka apna kaam hai.

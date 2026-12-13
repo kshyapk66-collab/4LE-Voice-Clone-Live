@@ -1,0 +1,25 @@
+# 4LE Voice Clone Live
+
+Recorded audio clone + live voice changer for BGMI gaming (PC + iPhone screen mirroring setup).
+
+**Sirf apni voice ya permission wali voice ke liye hai.** App me consent tick zaroori hai.
+
+## Kya karta hai
+
+1. **Recorded Audio Clone (bolna nahi padega)** — pehle se recorded MP3/WAV upload karo, wo loaded reference voice me badal jayegi. Play karke suno, file `converted_audio/` me save hogi.
+2. **Live Voice** — PC mic se bolo, changed voice game/Discord/OBS me jayegi (USB sound card + cable route iPhone ke liye, ya VB-CABLE Discord/OBS ke liye).
+
+## Setup (Windows)
+
+1. Apni 15-30 second ki saaf voice recording `reference/my_voice.wav` naam se rakho.
+   (Voice file repo me nahi rakhi jati — privacy ke liye `.gitignore` me hai.)
+2. `1-INSTALL.bat` chalao (pehli baar 5-7GB download: Python, PyTorch CUDA, Seed-VC, model).
+3. `check.bat` se sab OK confirm karo.
+4. `2-RUN.bat` chalao, consent tick karo, mic/output chuno.
+
+Poori guide: [README-HINGLISH.md](README-HINGLISH.md)
+
+## Engine credit
+
+Voice conversion engine: [Seed-VC](https://github.com/Plachtaa/seed-vc) (GPL-3.0).
+Sab kuch local PC par chalta hai, voice kahin upload nahi hoti.

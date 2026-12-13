@@ -1,0 +1,11 @@
+reference/*.wav
+reference/*.mp3
+converted_audio/*
+!converted_audio/.gitkeep
+logs/
+test_output/
+seed-vc/
+.venv/
+__pycache__/
+*.pyc
+settings.json
